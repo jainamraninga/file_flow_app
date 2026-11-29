@@ -8,5 +8,21 @@
 /android/.gradle/
 /android/local.properties
 /android/key.properties
+/poc/qpdf_android/vendor/
+/poc/qpdf_android/build/
+/poc/qpdf_android/sysroot/
+/poc/qpdf_flutter_poc/.dart_tool/
+/poc/qpdf_flutter_poc/build/
+/poc/qpdf_flutter_poc/android/.gradle/
+/poc/qpdf_flutter_poc/android/.cxx/
+/poc/qpdf_flutter_poc/android/local.properties
+/poc/qpdf_flutter_poc/example/.dart_tool/
+/poc/qpdf_flutter_poc/example/build/
+/poc/qpdf_flutter_poc/example/android/.gradle/
+/poc/qpdf_flutter_poc/example/android/.cxx/
+/poc/qpdf_flutter_poc/example/android/local.properties
 *.iml
 .idea/
+
+# Generated qpdf POC native build artifact
+/poc/qpdf_android/libqpdf-stripped.so

@@ -35,6 +35,7 @@ Validated locally with Flutter 3.50.1 / Dart 3.14.0 and Android SDK 37 / JDK 17:
 - Final APK sizes: debug 288 MiB; ARM64 release 54.2 MB; ARMv7 release 45.6 MB; x86_64 release 59.8 MB. Phase 4 added no native library/dependency. These whole-app sizes are rounded; incremental Phase 4 APK delta versus a same-revision Phase 3 build was not separately measured.
 - Remaining Phase 3 acceptance: individually click through the remaining page-management screens and run visual-organizer tests at 10/50/100/200 pages. Forms, annotations, bookmarks, links, attachments, accessibility, and digital-signature preservation remain unverified.
 - Remaining Phase 4 work: image-heavy/scanned/mixed and already-compressed fixture benchmarks; 1/10/25/50/100 MB processing and peak-memory measurements; supported form/annotation fixtures; manual settings/cancellation checks on emulator; output compare/rename/compress-another UX; batch compression; and repair (not available through the current engine's public API). Phase 4 is partial, not complete. Phase 5 has not started.
+- Separate qpdf Android POC branch `experiment/qpdf-android-poc`: ARM64 emulator repair checks and three-ABI native/release builds are documented in `QPDF_ANDROID_POC.md`, `QPDF_REPAIR_TEST_RESULTS.md`, and `QPDF_SIZE_AND_MEMORY.md`. qpdf remains outside production dependencies and the Tools catalogue; the POC does not complete Phase 4.
 
 APK output path: `build/app/outputs/flutter-apk/app-debug.apk`.
 

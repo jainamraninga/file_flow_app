@@ -1,0 +1,41 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /NeedAppearances true >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>
+endobj
+4 0 obj
+<< /Length 56 >>
+stream
+BT /F1 18 Tf 72 740 Td (FORM AND ANNOTATION TEST) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (SampleField) /V (KEEP_THIS_FORM_VALUE) /Rect [72 680 250 710] /P 3 0 R /F 4 >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Text /Rect [280 680 300 700] /Contents (KEEP_THIS_ANNOTATION) /Name /Comment >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000118 00000 n 
+0000000175 00000 n 
+0000000323 00000 n 
+0000000428 00000 n 
+0000000498 00000 n 
+0000000637 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+758
+%%EOF
