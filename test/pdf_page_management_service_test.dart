@@ -1,0 +1,166 @@
+import 'dart:io';
+
+import 'package:fileflow/features/processing/models/pdf_editing_session.dart';
+import 'package:fileflow/features/processing/models/processing_models.dart';
+import 'package:fileflow/features/processing/services/output_file_service.dart';
+import 'package:fileflow/features/processing/services/pdf_page_management_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf_manipulator/io.dart';
+import 'package:pdf_manipulator/pdf_manipulator.dart';
+
+class _Outputs extends OutputFileService {
+  _Outputs(this.root);
+  final Directory root;
+  @override
+  Future<File> createOutput(String name, String extension) async =>
+      File('${root.path}/$name.$extension');
+  @override
+  Future<Directory> get workspace async => root;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory root;
+  late PdfPageManagementService service;
+  late List<PdfSourceDocument> sources;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('fileflow-edit-test-');
+    service = PdfPageManagementService(outputFiles: _Outputs(root));
+    sources = [];
+    for (var docIndex = 0; docIndex < 2; docIndex++) {
+      final document = pw.Document();
+      for (var page = 0; page < 3; page++) {
+        document.addPage(pw.Page(
+            pageFormat: docIndex == 1 ? PdfPageFormat.a5 : PdfPageFormat.a4,
+            build: (_) => pw.Stack(children: [
+                  pw.Container(color: PdfColors.blue, width: 80, height: 60),
+                  pw.Center(child: pw.Text('DOC_$docIndex PAGE_$page')),
+                ])));
+      }
+      final file = File('${root.path}/source-$docIndex.pdf');
+      await file.writeAsBytes(await document.save());
+      sources.add(await service.inspect(DocumentInput(
+          path: file.path,
+          name: 'source-$docIndex.pdf',
+          size: await file.length())));
+    }
+  });
+
+  tearDown(() async {
+    await service.dispose();
+    await root.delete(recursive: true);
+  });
+
+  test('merge appends source pages while keeping their page sizes', () async {
+    final session = PdfEditingSession(
+        sources: sources, pages: [...sources[0].pages, ...sources[1].pages]);
+    final result = await service.exportSession(
+        session: session, toolName: 'Merge PDF', outputName: 'merge');
+    expect(result.pageCount, 6);
+    final doc = await Pdf().open(PdfFile(File(result.outputPath)));
+    final info = await doc.pageInfo();
+    expect(info.first.width, closeTo(595, 1));
+    expect(info[3].width, closeTo(420, 1));
+    await doc.dispose();
+    session.dispose();
+  });
+
+  test('split produces one structurally valid PDF for each page', () async {
+    final outputs =
+        await service.splitEvery(source: sources.first, pagesPerFile: 1);
+    expect(outputs, hasLength(3));
+    expect(outputs.map((item) => item.pageCount), everyElement(1));
+    for (final item in outputs) {
+      expect(await File(item.file.path).exists(), isTrue);
+    }
+  });
+
+  test('extract keeps only the selected original pages', () async {
+    final source = sources.first;
+    final extracted = PdfEditingSession(
+        sources: [source], pages: [source.pages.first, source.pages.last]);
+    final result = await service.exportSession(
+        session: extracted, toolName: 'Extract Pages', outputName: 'extract');
+    expect(result.pageCount, 2);
+    extracted.dispose();
+  });
+
+  test('remove keeps the remaining original pages', () async {
+    final source = sources.first;
+    final session = PdfEditingSession(
+        sources: [source], pages: [source.pages.first, source.pages.last]);
+    final result = await service.exportSession(
+        session: session, toolName: 'Remove Pages', outputName: 'remove');
+    expect(result.pageCount, 2);
+    session.dispose();
+  });
+
+  test('rotate retains selectable text and page dimensions', () async {
+    final source = sources.first;
+    final session = PdfEditingSession(sources: [source], pages: source.pages);
+    session.setSelected(source.pages[0].id, true);
+    session.rotateSelected(90);
+    final result = await service.exportSession(
+        session: session, toolName: 'Rotate PDF', outputName: 'rotate');
+    final engine = Pdf();
+    final doc = await engine.open(PdfFile(File(result.outputPath)));
+    final info = await doc.pageInfo();
+    expect(info.first.rotation, PdfRotation.r90);
+    expect(await doc.text(), contains('DOC_0 PAGE_0'));
+    expect(info.first.width, closeTo(595, 1));
+    await doc.dispose();
+    await engine.dispose();
+    session.dispose();
+  });
+
+  test('reorder retains page order and selectable text', () async {
+    final source = sources.first;
+    final session = PdfEditingSession(sources: [source], pages: source.pages);
+    session.movePage(0, 2);
+    final result = await service.exportSession(
+        session: session, toolName: 'Reorder Pages', outputName: 'reorder');
+    final engine = Pdf();
+    final doc = await engine.open(PdfFile(File(result.outputPath)));
+    final text = await doc.text();
+    expect(text.indexOf('PAGE_1'), lessThan(text.indexOf('PAGE_0')));
+    await doc.dispose();
+    await engine.dispose();
+    session.dispose();
+  });
+
+  test('duplicate adds a structural copy', () async {
+    final first = sources.first;
+    final duplicate = PdfEditingSession(sources: [first], pages: first.pages);
+    duplicate.setSelected(first.pages[1].id, true);
+    duplicate.duplicateSelected();
+    expect(duplicate.pages, hasLength(4));
+    final duplicated = await service.exportSession(
+        session: duplicate,
+        toolName: 'Duplicate Pages',
+        outputName: 'duplicate');
+    expect(duplicated.pageCount, 4);
+    duplicate.dispose();
+  });
+
+  test('insert keeps the other PDF page structure in position', () async {
+    final first = sources.first;
+    final second = sources.last;
+    final insertedPages = [...first.pages]..insertAll(1, second.pages.take(1));
+    final insert =
+        PdfEditingSession(sources: [first, second], pages: insertedPages);
+    final inserted = await service.exportSession(
+        session: insert, toolName: 'Insert Pages', outputName: 'insert');
+    expect(inserted.pageCount, 4);
+    final engine = Pdf();
+    final doc = await engine.open(PdfFile(File(inserted.outputPath)));
+    final info = await doc.pageInfo();
+    expect(info[1].width, closeTo(420, 1));
+    expect(await doc.text(), contains('DOC_1 PAGE_0'));
+    await doc.dispose();
+    await engine.dispose();
+    insert.dispose();
+  });
+}

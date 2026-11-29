@@ -1,0 +1,16 @@
+# Compression benchmarks
+
+Measurements below are from the Android ARM64 emulator with Wi-Fi and mobile data disabled. These are observations of the listed fixture only, not a general performance or savings estimate.
+
+| Fixture / preset | Input | Output | Change | Duration | Pages | Validation |
+|---|---:|---:|---:|---:|---:|---|
+| Four-page text/vector structural proof, duplicate/reorder rewrite | 3,017 B | 2,127 B | 890 B smaller | 38 ms observed on the latest run (prior runs: 14–34 ms) | 4 | Engine reopened; selectable text and page geometry/order/rotation checked; PDFium rendered vector artwork. |
+| Same four-page text/vector PDF, Recommended image/structure compression | 2,127 B | 2,124 B | 3 B smaller (0.14%) | 0.1 s, as shown in the result UI | 4 | FileFlow reopened it, checked page count/dimensions/selectable text, and displayed it in PDFium. |
+
+The compression fixture is a tiny PDF generated for the engine proof; it contains selectable text and vector rectangles, not representative scans or photographs. No claim is made about image-heavy PDFs.
+
+The compression result initially displayed the saving rounded up to kilobytes. This was corrected to report exact saved bytes and a one-decimal percentage; the recorded 3-byte difference is 0.14% of the original 2,127 bytes.
+
+## Coverage still needed
+
+Not measured: text-only production documents, vector-heavy larger files, image-heavy/scanned/mixed PDFs, already compressed PDFs, annotations, forms, 1/10/25/50/100 MB files, peak memory, or repeated/cancelled large compressions. No peak-memory instrumentation was available in this run. Compression may yield no savings; the engine retains the source bytes when its candidate is not smaller. Lossy presets can reduce image quality; lossless mode should preserve source image samples where supported.

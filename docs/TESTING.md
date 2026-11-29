@@ -1,0 +1,22 @@
+# Testing and validation
+
+Run from the project root:
+
+```sh
+flutter pub get
+dart format lib test
+flutter analyze
+flutter test --reporter expanded
+flutter build apk --debug
+flutter build apk --release --split-per-abi
+flutter devices
+flutter run
+```
+
+Current checks: formatting passed, analyzer reports no issues, and all tests pass. Eight structural service tests cover merge, split, extract, remove, rotate, reorder, duplicate, and insert; three session tests cover undo/redo and editing behavior. Existing service tests generate and reopen PDFs with PDFium, inspect rendered output, exercise image conversions and text pagination, and cover missing input and collision behavior. Other tests cover persistent history, tool availability, navigation/search, and theme persistence.
+
+Manual emulator coverage with networking disconnected is complete for all six Phase 2 conversions: Image to PDF, Text to PDF, PDF to JPG, PDF to PNG, PNG to JPG, and JPG to PNG. The runs exercised the Android system picker, generated output preview/reopening, SAF save, Android sharesheet, and history. Phase 1 picker and selected-file metadata display were also confirmed.
+
+The Android ARM64 emulator proof for `pdf_manipulator` passed with Wi-Fi and mobile data disabled. It exercised merge, split, extract, remove, rotate, reorder, duplicate, insert, and undo/redo individually; verified page order, rotation and mixed page dimensions; reopened and visibly rendered text and vector artwork through pdfrx/PDFium; and cancelled a 200-page operation with partial-output cleanup and native-handle disposal. The user-facing merge flow was previously exercised; individual management screen controls and 10/50/100/200-page organizer performance still need acceptance.
+
+Phase 4 automated tests cover info/page/text/signature analysis, all four policy presets, lossless compression output validity, selectable-text and page-size preservation, metadata removal using a metadata-bearing fixture, flatten output validity, original-file preservation, and cancellation/cleanup. The offline emulator was used to select and compress the existing four-page 2,127-byte vector/text fixture; output opened in the app's PDFium viewer. Analysis, metadata removal, flattening of the available vector-only document, SAF save, and Android share sheet were also manually exercised. The fixture had no images, forms, annotations, or metadata, so no image transformation or appearance/field-preservation claim was made from that Android run. Actual input/output bytes and elapsed duration are in `COMPRESSION_BENCHMARKS.md`. No large-file or real scan/image-heavy benchmark has been completed.
