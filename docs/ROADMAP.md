@@ -3,7 +3,7 @@
 1. Foundation: navigation, themes, tool catalogue, file selection, and storage — complete.
 2. Basic offline conversions: Image to PDF, PDF to JPG/PNG, Text to PDF, and PNG/JPG format conversion — implemented and manually checked offline; see `DEVELOPMENT_STATUS.md`.
 3. PDF organization: implementation and offline engine proof passed. Emulator checks remain for each user-facing tool flow and organizer stress sizes (10–200 pages); forms/annotations/signature preservation remain unverified.
-4. PDF analysis/compression/metadata/flattening foundation: implemented with existing engine APIs and measured on one small emulator PDF. Large-file/image fixture coverage, broader Android controls, and additional feature validation remain.
+4. PDF analysis/compression/metadata/flattening and batch compression: implemented using the existing engine APIs. Batch flow has automated unit coverage. Phase 4 remains incomplete pending Android batch UI acceptance, the compression benchmark matrix, memory/performance measurements, and outstanding Phase 3 UI/stress checks. See `PHASE_4_READINESS.md`.
 5. Office conversion engine evaluation and proofs of concept.
 6. PDF annotations and editing.
 7. PDF security and metadata tools.

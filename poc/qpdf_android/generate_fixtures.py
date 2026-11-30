@@ -102,6 +102,17 @@ def form_pdf() -> bytes:
     })
 
 
+def damage_first_xref_offset(source: bytes, delta: int = 777) -> bytes:
+    damaged = bytearray(source)
+    xref_pos = damaged.index(b"xref\n")
+    first_entry = damaged.index(
+        b"\n", damaged.index(b"\n", xref_pos + 5) + 1
+    ) + 1
+    first_object_offset = int(damaged[first_entry:first_entry + 10])
+    damaged[first_entry:first_entry + 10] = f"{first_object_offset + delta:010d}".encode()
+    return bytes(damaged)
+
+
 def signed_pdf() -> bytes:
     from datetime import datetime, timezone
     from cryptography import x509
@@ -146,21 +157,22 @@ def signed_pdf() -> bytes:
 small = text_pdf()
 (OUT / "valid_text.pdf").write_bytes(small)
 (OUT / "valid_vector.pdf").write_bytes(text_pdf(vector=True))
+(OUT / "damaged_xref_vector_font.pdf").write_bytes(
+    damage_first_xref_offset(text_pdf(vector=True)))
 (OUT / "valid_medium_60_pages.pdf").write_bytes(text_pdf(page_count=60, vector=True))
 (OUT / "mixed_page_sizes_rotations.pdf").write_bytes(
     text_pdf(vector=True, page_specs=[(612, 792, 0), (842, 595, 90), (500, 700, 180)]))
 (OUT / "valid_image_heavy.pdf").write_bytes(image_pdf())
+(OUT / "damaged_xref_image.pdf").write_bytes(
+    damage_first_xref_offset(image_pdf()))
 (OUT / "valid_medium_images_4_pages.pdf").write_bytes(image_pdf(page_count=4))
 (OUT / "large_cancel_10_pages.pdf").write_bytes(image_pdf(page_count=10))
 (OUT / "annotations_forms.pdf").write_bytes(form_pdf())
+(OUT / "damaged_xref_forms_annotations.pdf").write_bytes(
+    damage_first_xref_offset(form_pdf()))
 (OUT / "digitally_signed_self_signed.pdf").write_bytes(signed_pdf())
 
-bad_xref = bytearray(small)
-xref_pos = bad_xref.index(b"xref\n")
-entry = bad_xref.index(b"\n", bad_xref.index(b"\n", xref_pos + 5) + 1) + 1
-first_offset = int(bad_xref[entry:entry + 10])
-bad_xref[entry:entry + 10] = f"{first_offset + 777:010d}".encode()
-(OUT / "damaged_xref_offset.pdf").write_bytes(bad_xref)
+(OUT / "damaged_xref_offset.pdf").write_bytes(damage_first_xref_offset(small))
 
 bad_startxref = small.rsplit(b"startxref\n", 1)[0] + b"startxref\n0\n%%EOF\n"
 (OUT / "damaged_startxref_trailer.pdf").write_bytes(bad_startxref)

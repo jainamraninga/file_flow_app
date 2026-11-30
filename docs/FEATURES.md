@@ -13,10 +13,11 @@
 - PDF organization: merge, split, extract pages, remove pages, rotate pages, visual thumbnail organizer with reorder/duplicate/insert, and session-level undo/redo. These use structural PDF edits and create new files without overwriting inputs.
 - PDF analysis: PDF version, page count and dimensions, encryption indicator, standard Info metadata, signature indicators, image count, annotation count, and form field count.
 - PDF compression: lossless, high-quality (300 DPI/quality 90), recommended (150 DPI/quality 75), and extreme (96 DPI/quality 45) engine policies. The engine avoids output larger than the source; page count, dimensions, and selectable text are checked. Results display measured input/output sizes, reduction, duration, and a PDFium preview.
+- Batch PDF compression: multiple local PDFs use one shared preset and are processed sequentially through the same Rust engine. Per-file status, overall progress, cancellation, partial success, retry/resume, per-output history, and saving successful outputs are supported. Automated service tests pass; Android picker/progress/save/history acceptance is pending.
 - PDF structure and embedded-image optimization share the engine's full-save compression path. Image reduction skips unsupported formats and reports outcomes internally; user-facing detailed skipped-image reports are not yet displayed.
 - Remove metadata: standard metadata sanitization, with a new output file and original retained.
 - Flatten forms and annotations: engine-supported structural flattening, with UI warning that content becomes non-editable and signatures may be invalidated.
 
 ## Not implemented
 
-Repair, batch compression, custom compression controls, comprehensive structural validation, advanced document-property analysis, and linearization are not exposed. Office conversion, annotation authoring, signature authoring, PDF security, scanning/OCR, and AI remain unavailable.
+Repair, custom compression controls, comprehensive structural validation, advanced document-property analysis, and linearization are not exposed. qpdf remains an isolated experiment and is not exposed as Repair PDF. Office conversion, annotation authoring, signature authoring, PDF security, scanning/OCR, and AI remain unavailable.

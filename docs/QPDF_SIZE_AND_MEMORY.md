@@ -8,9 +8,9 @@ The release qpdf/JNI shared library contains statically linked qpdf and libjpeg-
 
 | ABI | `libqpdf_poc.so` release size |
 |---|---:|
-| ARM64 (`arm64-v8a`) | 3,066,784 B |
-| ARMv7 (`armeabi-v7a`) | 2,055,936 B |
-| x86_64 | 3,227,320 B |
+| ARM64 (`arm64-v8a`) | 3,092,120 B |
+| ARMv7 (`armeabi-v7a`) | 2,072,916 B |
+| x86_64 | 3,251,664 B |
 
 Static qpdf archives are build intermediates, not shipped artifacts: ARM64 115 MB, ARMv7 81 MB, x86_64 107 MB. The release `.so` is stripped. POC debug artifact `poc/qpdf_android/libqpdf-stripped.so` is a diagnostic/build artifact and should not be checked into a release.
 
@@ -26,7 +26,7 @@ A same-example release APK built with a small JNI stub supplied the comparison b
 
 Stub and qpdf APKs were rebuilt sequentially with the same Flutter example and split-ABI release settings. These are observed archive sizes for this local build, not a guarantee of byte-identical output across toolchain rebuilds.
 
-The production app's existing split release APKs remained approximately 45.6 MB ARMv7, 54.2 MB ARM64 and 59.8 MB x86_64. qpdf is not linked into these APKs. Production debug APK build also succeeded. In one earlier example debug comparison, APK byte size happened to be unchanged due ZIP alignment while qpdf added 8,663,310 uncompressed native bytes across three ABIs; use release split deltas for cost estimates.
+The production app's Phase 4C split release APKs are 45,580,826 B ARMv7, 54,315,152 B ARM64 and 59,901,995 B x86_64; qpdf is not linked into these APKs. Production debug APK is 302,026,378 B. The isolated example's Phase 4C release APKs are 20,718,097 B ARMv7, 26,423,113 B ARM64 and 28,106,355 B x86_64. The prior same-example stub baseline was not rebuilt in this revision, so its measured historical release delta remains an approximate comparison, not a fresh matched-build result.
 
 ## Runtime measurements
 
@@ -39,3 +39,9 @@ The production app's existing split release APKs remained approximately 45.6 MB 
 PSS values are process-wide Android memory samples, not qpdf-only heap measurements. Sampling interval can miss the true peak. The cancellation delay is a POC test hook and is excluded from qpdf performance timing. In the cancellation probe the wrapper waited for native return, removed the partial output, and reported cancellation. qpdf does not promise interruption of every active parser/writer operation.
 
 These are single-run measurements on an emulator and two image-heavy fixtures. They do not represent large office scans, huge object graphs, low-memory devices, cold-start performance or worst-case parsing time. Measure multiple documents and devices before setting product limits.
+
+## Hardening repeat (2026-11-30)
+
+The updated emulator integration samples process PSS at 10 ms during five sequential qpdf operations on the 13.68 MB, four-page image fixture. Reported peak-minus-before deltas were **5,872, 5,168, 6,464, 6,688, and 16 kB**. The large variance and near-zero final sample show allocator/runtime noise dominates these process-wide measurements. Do not treat them as qpdf's native heap footprint or a leak test. This hardening pass did not obtain an isolated native allocation metric or representative valid 1–100 MB qpdf memory profile.
+
+The qpdf integration test also ran on an Android 16 KB page-size ARM64 emulator (`getconf PAGE_SIZE=16384`). ARM64 and x86_64 native objects passed the 16 KB ELF segment alignment inspection; an ARMv7 16 KB runtime image was unavailable. qpdf was not executed on ARMv7 or x86_64.

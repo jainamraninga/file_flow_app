@@ -11,6 +11,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
@@ -20,6 +21,8 @@ class QpdfFlutterPocPlugin :
     FlutterPlugin,
     QpdfFlutterPocPluginApi {
     private val executor = Executors.newSingleThreadExecutor()
+    private val memoryMonitor: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val cancellations = ConcurrentHashMap<String, AtomicBoolean>()
     private var channel: MethodChannel? = null
@@ -39,6 +42,7 @@ class QpdfFlutterPocPlugin :
         cancellations.values.forEach { it.set(true) }
         cancellations.clear()
         executor.shutdown()
+        memoryMonitor.shutdown()
         QpdfFlutterPocPluginApi.setUp(binding.binaryMessenger, null)
     }
 
@@ -56,7 +60,10 @@ class QpdfFlutterPocPlugin :
                 }
                 val id = args?.get("jobId") as? String ?: UUID.randomUUID().toString()
                 val cancelled = AtomicBoolean(false)
-                cancellations[id] = cancelled
+                if (cancellations.putIfAbsent(id, cancelled) != null) {
+                    result.error("duplicate_job", "A job with this identifier is already active.", null)
+                    return
+                }
                 executor.execute {
                     try {
                         if (cancelled.get()) {
@@ -67,11 +74,10 @@ class QpdfFlutterPocPlugin :
                         }
                         val pssBeforeKb = Debug.getPss()
                         val peakPssKb = AtomicLong(pssBeforeKb)
-                        val monitor = Executors.newSingleThreadScheduledExecutor()
-                        val sampling = monitor.scheduleAtFixedRate(
+                        val sampling = memoryMonitor.scheduleAtFixedRate(
                             { peakPssKb.accumulateAndGet(Debug.getPss()) { old, sample -> maxOf(old, sample) } },
                             0,
-                            50,
+                            10,
                             TimeUnit.MILLISECONDS,
                         )
                         val startedAt = SystemClock.elapsedRealtime()
@@ -80,7 +86,6 @@ class QpdfFlutterPocPlugin :
                             summary = nativeInspectAndRecover(input, output, password, testDelayMs)
                         } finally {
                             sampling.cancel(false)
-                            monitor.shutdownNow()
                         }
                         val elapsedMs = SystemClock.elapsedRealtime() - startedAt
                         peakPssKb.accumulateAndGet(Debug.getPss()) { old, sample -> maxOf(old, sample) }
@@ -124,7 +129,7 @@ class QpdfFlutterPocPlugin :
                             result.error("qpdf", error.message ?: "Native qpdf error", null)
                         }
                     } finally {
-                        cancellations.remove(id)
+                        cancellations.remove(id, cancelled)
                     }
                 }
             }

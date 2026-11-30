@@ -8,12 +8,17 @@
 
 #include <cstdio>
 #include <chrono>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
+#include <fcntl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 namespace {
 std::string join_warnings(QPDF& pdf)
@@ -94,10 +99,26 @@ jobjectArray to_java(JNIEnv* env, std::vector<std::string> const& values)
     return result;
 }
 
+int rename_without_replacement(char const* from, char const* to)
+{
+#if defined(SYS_renameat2)
+    constexpr unsigned int rename_noreplace = 1U;
+    return static_cast<int>(::syscall(
+        SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, rename_noreplace));
+#else
+    if (::access(to, F_OK) == 0) {
+        errno = EEXIST;
+        return -1;
+    }
+    return ::rename(from, to);
+#endif
+}
+
 std::string jstring_utf8(JNIEnv* env, jstring value)
 {
     if (!value) return {};
     auto const* chars = env->GetStringUTFChars(value, nullptr);
+    if (!chars) throw std::runtime_error("Unable to read a native bridge string.");
     std::string result(chars);
     env->ReleaseStringUTFChars(value, chars);
     return result;
@@ -109,9 +130,9 @@ Java_com_jaranis_qpdf_1flutter_1poc_QpdfFlutterPocPlugin_nativeInspectAndRecover
     JNIEnv* env, jobject, jstring input_path, jstring output_path, jstring password,
     jint test_delay_ms)
 {
-    auto const input = jstring_utf8(env, input_path);
-    auto const output = jstring_utf8(env, output_path);
-    auto const pass = jstring_utf8(env, password);
+    std::string input;
+    std::string output;
+    std::string pass;
     std::string status = "error";
     std::string diagnostic;
     std::string pages = "0";
@@ -121,11 +142,23 @@ Java_com_jaranis_qpdf_1flutter_1poc_QpdfFlutterPocPlugin_nativeInspectAndRecover
     std::string forms_preserved = "false";
     std::string signature_present = "false";
     std::string stage = "opening input";
-    std::filesystem::path temporary = output + ".qpdf-part";
+    std::filesystem::path temporary;
 
     try {
-        if (input.empty() || output.empty() || std::filesystem::canonical(input) ==
-                std::filesystem::weakly_canonical(output)) {
+        input = jstring_utf8(env, input_path);
+        output = jstring_utf8(env, output_path);
+        pass = jstring_utf8(env, password);
+        if (input.empty() || output.empty()) {
+            throw std::runtime_error("Input and output paths are required.");
+        }
+        std::error_code path_error;
+        if (!std::filesystem::is_regular_file(input, path_error) || path_error) {
+            throw std::runtime_error("The selected input is not an available regular file.");
+        }
+        auto input_path = std::filesystem::canonical(input, path_error);
+        if (path_error) throw std::runtime_error("Unable to resolve the selected input file.");
+        auto output_path = std::filesystem::weakly_canonical(output, path_error);
+        if (path_error || input_path == output_path) {
             throw std::runtime_error("Input and output must be distinct local files.");
         }
         if (std::filesystem::exists(output)) {
@@ -148,6 +181,16 @@ Java_com_jaranis_qpdf_1flutter_1poc_QpdfFlutterPocPlugin_nativeInspectAndRecover
         signature_present = input_forms.second ? "true" : "false";
 
         stage = "writing recovery copy";
+        std::string temp_pattern = output + ".qpdf-part-XXXXXX";
+        std::vector<char> temp_name(temp_pattern.begin(), temp_pattern.end());
+        temp_name.push_back('\0');
+        int temp_fd = ::mkstemp(temp_name.data());
+        if (temp_fd < 0) {
+            throw std::runtime_error("Unable to create a private temporary output: " +
+                                     std::string(std::strerror(errno)));
+        }
+        ::close(temp_fd);
+        temporary = temp_name.data();
         QPDFWriter writer(pdf);
         writer.setOutputFilename(temporary.c_str());
         writer.write();
@@ -175,7 +218,12 @@ Java_com_jaranis_qpdf_1flutter_1poc_QpdfFlutterPocPlugin_nativeInspectAndRecover
             throw std::runtime_error(
                 "Recovery output failed qpdf structural revalidation:\n" + output_warnings);
         }
-        std::filesystem::rename(temporary, output);
+        if (rename_without_replacement(temporary.c_str(), output.c_str()) != 0) {
+            throw std::runtime_error(
+                "Unable to publish the recovered copy without replacing an existing file: " +
+                std::string(std::strerror(errno)));
+        }
+        temporary.clear();
         output_valid = "true";
         for (auto const& metric : output_metrics) {
             if (!metrics.empty()) metrics += ";";
@@ -194,7 +242,11 @@ Java_com_jaranis_qpdf_1flutter_1poc_QpdfFlutterPocPlugin_nativeInspectAndRecover
         }
     } catch (QPDFExc const& error) {
         diagnostic = error.what();
-        status = stage == "parsing input" ? "unreadable" : "recovery_failed";
+        if (stage == "parsing input" && error.getErrorCode() == qpdf_e_password) {
+            status = pass.empty() ? "password_required" : "incorrect_password";
+        } else {
+            status = stage == "parsing input" ? "unreadable" : "recovery_failed";
+        }
     } catch (std::exception const& error) {
         diagnostic = error.what();
         status = "recovery_failed";
@@ -203,7 +255,7 @@ Java_com_jaranis_qpdf_1flutter_1poc_QpdfFlutterPocPlugin_nativeInspectAndRecover
         status = "recovery_failed";
     }
 
-    if (output_valid != "true") {
+    if (output_valid != "true" && !temporary.empty()) {
         std::error_code ignored;
         std::filesystem::remove(temporary, ignored);
     }

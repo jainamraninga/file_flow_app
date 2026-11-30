@@ -12,14 +12,18 @@ VENDOR="$POC/vendor"
 
 mkdir -p "$VENDOR/qpdf-12.4.2" "$VENDOR/libjpeg-turbo-3.2.1"
 if [[ ! -f "$VENDOR/qpdf-12.4.2/CMakeLists.txt" ]]; then
-  curl -fL https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2.tar.gz \
-    -o "$VENDOR/qpdf-12.4.2.tar.gz"
+  if [[ ! -f "$VENDOR/qpdf-12.4.2.tar.gz" ]]; then
+    curl -fL https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2.tar.gz \
+      -o "$VENDOR/qpdf-12.4.2.tar.gz"
+  fi
   echo '8a58af5b6141319287c1883bec8bd1bd545b7567b7fc5e6ce5d25a1c85f36397  '"$VENDOR/qpdf-12.4.2.tar.gz" | shasum -a 256 --check -
   tar -xzf "$VENDOR/qpdf-12.4.2.tar.gz" -C "$VENDOR/qpdf-12.4.2" --strip-components=1
 fi
 if [[ ! -f "$VENDOR/libjpeg-turbo-3.2.1/CMakeLists.txt" ]]; then
-  curl -fL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz \
-    -o "$VENDOR/libjpeg-turbo-3.2.1.tar.gz"
+  if [[ ! -f "$VENDOR/libjpeg-turbo-3.2.1.tar.gz" ]]; then
+    curl -fL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz \
+      -o "$VENDOR/libjpeg-turbo-3.2.1.tar.gz"
+  fi
   echo 'c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f  '"$VENDOR/libjpeg-turbo-3.2.1.tar.gz" | shasum -a 256 --check -
   tar -xzf "$VENDOR/libjpeg-turbo-3.2.1.tar.gz" -C "$VENDOR/libjpeg-turbo-3.2.1" --strip-components=1
 fi

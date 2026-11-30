@@ -14,3 +14,9 @@ The compression result initially displayed the saving rounded up to kilobytes. T
 ## Coverage still needed
 
 Not measured: text-only production documents, vector-heavy larger files, image-heavy/scanned/mixed PDFs, already compressed PDFs, annotations, forms, 1/10/25/50/100 MB files, peak memory, or repeated/cancelled large compressions. No peak-memory instrumentation was available in this run. Compression may yield no savings; the engine retains the source bytes when its candidate is not smaller. Lossy presets can reduce image quality; lossless mode should preserve source image samples where supported.
+
+## Phase 4C batch feature status
+
+Batch compression now reuses the existing Rust compression service and shared presets, processes files sequentially, tracks per-file and overall state, supports cancellation, retains successful files after partial failure, retries failed/cancelled files, adds one history record per completed output, and exports successful outputs individually. Automated tests cover sequential execution, partial success/retry, preserving earlier successes, and cancel/resume. Android picker, progress, SAF export, and history flows still need emulator acceptance. These feature checks do not replace the missing corpus benchmarks above.
+
+No 1/10/25/50/100 MB benchmark result is claimed in this revision. The only recorded optimization result remains the tiny 2,127-byte four-page text/vector fixture described above.
