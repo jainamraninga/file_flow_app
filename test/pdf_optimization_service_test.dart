@@ -95,6 +95,36 @@ void main() {
     expect(output.pages.single.width, closeTo(595, 1));
   });
 
+  test('overlapping compression jobs use isolated outputs and preserve input',
+      () async {
+    final original = await source.readAsBytes();
+    final concurrent = PdfOptimizationService(
+      outputFiles: OutputFileService(documentsDirectory: () async => root),
+    );
+    try {
+      final results = await Future.wait([
+        concurrent.compress(input(), preset: PdfCompressionPreset.lossless),
+        concurrent.compress(input(), preset: PdfCompressionPreset.lossless),
+      ]);
+      expect(results.map((result) => result.outputPath).toSet(), hasLength(2));
+      for (final result in results) {
+        final output = File(result.outputPath);
+        expect(await output.exists(), isTrue);
+        final analysis = await concurrent.analyze(DocumentInput(
+          path: output.path,
+          name: output.uri.pathSegments.last,
+          size: await output.length(),
+        ));
+        expect(analysis.info.pageCount, 1);
+        expect(
+            analysis.pageText.single, contains('SELECTABLE_OPTIMIZATION_TEXT'));
+      }
+      expect(await source.readAsBytes(), original);
+    } finally {
+      await concurrent.dispose();
+    }
+  });
+
   test('all presets expose the expected target choices', () {
     expect(PdfCompressionPreset.values, hasLength(4));
     expect(PdfCompressionPreset.lossless.policy.allowLossy, isFalse);

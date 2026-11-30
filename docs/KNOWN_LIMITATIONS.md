@@ -14,3 +14,10 @@
 - Metadata removal targets metadata supported by the engine sanitizer; this is not secure redaction, anonymization, or removal of attachments/old revisions. Digital signatures can be invalidated by rewrites.
 - Batch compression is implemented on the existing Rust engine with automated unit coverage for sequential processing, cancellation, partial success and retry. Android picker/progress/export/history acceptance is pending. Flattening needs representative Android form/annotation fixtures and manual acceptance before preservation claims are made. Large-file cancellation, peak memory, and resource behavior are not yet characterized.
 - The bundled `pdf_manipulator` Rust engine adds approximately 25.5 MB of ARM64 native code. The debug universal APK grew by about 60 MiB compared with the prior artifact. ABI-split release APKs measure 54.2 MB (ARM64), 45.5 MB (ARMv7), and 59.8 MB (x86_64). These are whole-app sizes, not the engine-only increase.
+
+## Phase 4D acceptance additions (2026-11-30)
+
+- Same-name output files are now reserved atomically. Same-process output directories use per-name counters; cross-isolate directory creation is not guaranteed to be exclusive.
+- Initial parallel native test timeouts did not recur in six repeated post-fix parallel suite runs; the final serial suite passed all 32 tests. The original cause is unknown and native peak memory under concurrent load was not measured.
+- Merge, basic organizer actions, remove, extract and partial batch compression received offline emulator checks. Other individual management screens, organizer stress at 10/50/100/200 pages, active batch cancellation, and valid transient retry remain unverified.
+- Compression measurements for image-heavy, scanned, vector-heavy, already-compressed and approximately 1/10/25/50/100 MB documents remain unavailable. No peak-memory measurements were taken.

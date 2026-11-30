@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -11,10 +12,10 @@ class QpdfPocApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'qpdf Android proof of concept',
-        theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-        home: const QpdfPocHome(),
-      );
+    title: 'qpdf Android proof of concept',
+    theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+    home: const QpdfPocHome(),
+  );
 }
 
 class QpdfPocHome extends StatefulWidget {
@@ -57,15 +58,18 @@ class _QpdfPocHomeState extends State<QpdfPocHome> {
       );
       if (cancellationTest) {
         setState(() => _cancelAfter10Ms = false);
-        unawaited(Future<void>.delayed(
-          const Duration(milliseconds: 100),
-          () => _qpdf.cancel(jobId),
-        ));
+        unawaited(
+          Future<void>.delayed(
+            const Duration(milliseconds: 100),
+            () => _qpdf.cancel(jobId),
+          ),
+        );
       }
       final result = await pendingResult;
       var viewerStatus = 'No output was written.';
       if (result.status == 'cancelled') {
-        viewerStatus = 'Cancelled safely; temporary output cleanup: ${result.cleanupComplete}.';
+        viewerStatus =
+            'Cancelled safely; temporary output cleanup: ${result.cleanupComplete}.';
       }
       if (result.outputValid && result.outputPath != null) {
         final sourceText = <String>[];
@@ -92,14 +96,18 @@ class _QpdfPocHomeState extends State<QpdfPocHome> {
           recoveredText.add((await page.loadText())?.fullText ?? '');
         }
         final hasSourceText = sourceText.any((text) => text.trim().isNotEmpty);
-        final textPreserved = hasSourceText &&
-            sourceText.every((text) => text.isEmpty || recoveredText.contains(text));
+        final textPreserved =
+            hasSourceText &&
+            sourceText.every(
+              (text) => text.isEmpty || recoveredText.contains(text),
+            );
         viewerStatus = [
           'PDFium reopened ${document.pages.length} page(s).',
           'Selectable text preserved: ${hasSourceText ? textPreserved : 'not applicable (no source text)'}',
           'Annotations preserved: ${result.annotationsPreserved}',
           'Form fields preserved: ${result.formsPreserved}',
-          if (result.signaturePresent) 'Signature present: rewrite invalidates it',
+          if (result.signaturePresent)
+            'Signature present: rewrite invalidates it',
           'First page: ${document.pages.first.width.toStringAsFixed(2)} × ${document.pages.first.height.toStringAsFixed(2)} pt',
         ].join('\n');
         await document.dispose();
@@ -111,7 +119,8 @@ class _QpdfPocHomeState extends State<QpdfPocHome> {
           'Elapsed: ${result.elapsedMs} ms; app PSS before/peak: ${result.pssBeforeKb}/${result.peakPssKb} kB',
           'Input pages: ${result.pageCount ?? 'unknown'}',
           if (result.diagnostic.isNotEmpty) result.diagnostic,
-          if (result.pageMetrics.isNotEmpty) 'Page box/rotation: ${result.pageMetrics}',
+          if (result.pageMetrics.isNotEmpty)
+            'Page box/rotation: ${result.pageMetrics}',
           viewerStatus,
           if (result.outputValid && result.outputPath != null)
             'Copy: ${result.outputPath}',
@@ -120,7 +129,12 @@ class _QpdfPocHomeState extends State<QpdfPocHome> {
     } catch (error) {
       if (mounted) setState(() => _status = 'Failed: $error');
     } finally {
-      if (mounted) setState(() { _busy = false; _jobId = null; });
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _jobId = null;
+        });
+      }
     }
   }
 
@@ -131,43 +145,47 @@ class _QpdfPocHomeState extends State<QpdfPocHome> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('qpdf Android POC')),
-        body: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Offline structural validation and recovery trial'),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'PDF password (optional)'),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _cancelAfter10Ms,
-                onChanged: _busy
-                    ? null
-                    : (value) => setState(() => _cancelAfter10Ms = value ?? false),
-                title: const Text('POC test: hold native 250 ms, cancel at 100 ms'),
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: _busy ? null : _run,
-                child: const Text('Choose and inspect PDF'),
-              ),
-              if (_busy)
-                TextButton(onPressed: _cancel, child: const Text('Cancel')),
-              const SizedBox(height: 16),
-              Expanded(child: SingleChildScrollView(child: SelectableText(_status))),
-              const Text(
-                'The source is opened read-only. Recovery writes to a new sibling file.',
-                style: TextStyle(fontSize: 12),
-              ),
-            ],
+    appBar: AppBar(title: const Text('qpdf Android POC')),
+    body: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Offline structural validation and recovery trial'),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'PDF password (optional)',
+            ),
           ),
-        ),
-      );
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _cancelAfter10Ms,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _cancelAfter10Ms = value ?? false),
+            title: const Text('POC test: hold native 250 ms, cancel at 100 ms'),
+            controlAffinity: ListTileControlAffinity.leading,
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: _busy ? null : _run,
+            child: const Text('Choose and inspect PDF'),
+          ),
+          if (_busy)
+            TextButton(onPressed: _cancel, child: const Text('Cancel')),
+          const SizedBox(height: 16),
+          Expanded(
+            child: SingleChildScrollView(child: SelectableText(_status)),
+          ),
+          const Text(
+            'The source is opened read-only. Recovery writes to a new sibling file.',
+            style: TextStyle(fontSize: 12),
+          ),
+        ],
+      ),
+    ),
+  );
 }

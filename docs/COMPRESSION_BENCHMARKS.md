@@ -20,3 +20,9 @@ Not measured: text-only production documents, vector-heavy larger files, image-h
 Batch compression now reuses the existing Rust compression service and shared presets, processes files sequentially, tracks per-file and overall state, supports cancellation, retains successful files after partial failure, retries failed/cancelled files, adds one history record per completed output, and exports successful outputs individually. Automated tests cover sequential execution, partial success/retry, preserving earlier successes, and cancel/resume. Android picker, progress, SAF export, and history flows still need emulator acceptance. These feature checks do not replace the missing corpus benchmarks above.
 
 No 1/10/25/50/100 MB benchmark result is claimed in this revision. The only recorded optimization result remains the tiny 2,127-byte four-page text/vector fixture described above.
+
+## Phase 4D emulator observation (2026-11-30)
+
+With Wi-Fi and mobile data disabled, the batch screen selected two local documents with one shared Recommended preset. The app completed the valid four-page document and reported a qpdf-generated malformed fixture as failed (`PdfCorrupted`); the status showed 2 selected, 1 complete, 1 failed. Export reported “Saved 1 of 1 PDFs” and a compression history row appeared. The valid batch result was about 2.2 KB and the UI reported 32 ms. This is a single small-file UI observation, not a benchmark point for the 1 MB tier. Cancellation during active processing was not manually exercised.
+
+The requested content × size matrix (text, image-heavy, scanned, vector-heavy, already-compressed × approximately 1/10/25/50/100 MB) remains **not run**. No performance, memory, or output-quality conclusions should be drawn for those classes. No peak-memory profiler was attached to the app run.

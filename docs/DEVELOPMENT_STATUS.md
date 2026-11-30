@@ -49,6 +49,13 @@ Validated locally with Flutter 3.50.1 / Dart 3.14.0 and Android SDK 37 / JDK 17:
 
 APK output path: `build/app/outputs/flutter-apk/app-debug.apk`.
 
+### Phase 4D stability and acceptance update (2026-11-30)
+
+- Fixed same-name output allocation races by reserving output files exclusively and retrying collisions. Added concurrent output-file and output-directory reservation tests and an overlapping compression regression proving distinct outputs and unchanged input.
+- Initial default-parallel test timeouts did not reproduce in six repeated post-fix suite runs. Final serial run passed all 32 tests; analyzer and formatting checks passed. The initial timeout cause remains uncertain; see `CONCURRENCY_AND_RESOURCE_MANAGEMENT.md`.
+- Offline ARM64 emulator manual checks: merge, organizer duplicate/rotate/undo/redo, remove, extract, and batch partial success/retry/export/history. Final debug APK installed and launched. Split release APKs built for ARMv7, ARM64, and x86_64.
+- The manual checks do not complete the requested all-tool acceptance or organizer stress matrix. 10/50/100/200-page UI stress and the 25-case compression benchmark corpus with memory/quality checks remain not run. qpdf risk review remains **REVISE** and isolated. Phase 4 remains open; Phase 5 has not started.
+
 ## Next
 
 Phase 2 implementation and offline emulator validation are complete. Phase 3 engine operations pass native emulator proof, but remaining user-facing checks and organizer stress sizes are pending. Phase 4 has a tested initial optimization feature set; it is incomplete pending broader fixtures, large-file measurement, and remaining tool implementation/validation. Phase 5 has not started.

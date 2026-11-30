@@ -14,6 +14,9 @@ void main() {
     await tester.pumpWidget(const QpdfPocApp());
 
     // Verify that platform version is retrieved.
-    expect(find.text('Offline structural validation and recovery trial'), findsOneWidget);
+    expect(
+      find.text('Offline structural validation and recovery trial'),
+      findsOneWidget,
+    );
   });
 }
