@@ -41,3 +41,11 @@ APK output path: `build/app/outputs/flutter-apk/app-debug.apk`.
 ## Next
 
 Phase 2 implementation and offline emulator validation are complete. Phase 3 engine operations pass native emulator proof, but remaining user-facing checks and organizer stress sizes are pending. Phase 4 has a tested initial optimization feature set; it is incomplete pending broader fixtures, large-file measurement, and remaining tool implementation/validation. Phase 5 has not started.
+
+## Phase 4E acceptance (2026-12-01)
+
+- Batch PDF compression and atomic output reservation are transferred to `release/phase-4-stable`, based on `54dd606`. The qpdf experiment remains on `experiment/qpdf-android-poc`; no qpdf code or dependency is transferred. Repair PDF is deferred.
+- Offline Android manual checks now include Split (10 pages to two 5-page outputs and History), standalone Rotate (new 10-page PDF with first page rotated 90° and PDFium preview), and batch processing of eight identical 200-page synthetic PDFs. See `MANUAL_ACCEPTANCE_REPORT.md`.
+- Organizer synthetic files measured 10/50/100/200 pages. Initial first-row exposure for 50/100/200 pages was 2.31/2.32/2.34 seconds; 200-page structural output took 2.52 seconds to result screen and displayed 200 pages. These are emulator observations, not device-wide performance guarantees. See `PDF_ORGANIZER_STRESS_TESTS.md`.
+- Acceptance blockers: Insert Pages failed in the UI; drag reorder was not verified; active batch cancellation did not occur before all eight files completed; compression lacks the required class/size/preset matrix and visual quality checks. One same-content batch duration was 524,477 ms and needs controlled reproduction.
+- Phase 4 remains on hold. Phase 5 has not started.

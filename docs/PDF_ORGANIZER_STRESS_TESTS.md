@@ -1,0 +1,40 @@
+# PDF organizer stress tests
+
+Date: 2026-12-01
+Device: Android ARM64 emulator API 37, 16 KB page size; offline.
+
+## Reproducible synthetic corpus
+
+Four generated PDFs contain selectable text, one embedded 128×160 PNG image on each page, a vector rectangle, and alternating A4 portrait, A4 landscape, and 500×700 pt page formats. Text tokens use a fixed random seed. They are synthetic functional fixtures, not representative production documents.
+
+| Pages | Fixture size |
+|---:|---:|
+| 10 | 63,755 B |
+| 50 | 89,272 B |
+| 100 | 121,872 B |
+| 200 | 186,610 B |
+
+The test-only generator was not added to the production branch. PDFs were copied to emulator Downloads during acceptance.
+
+## Load, scrolling and output measurements
+
+| Pages | Initial first-row exposure | Rows initially visible | Scroll observation | Output time to result screen | Result size / page count |
+|---:|---:|---:|---|---:|---|
+| 10 | Not timed precisely | 9 | No complete timed scroll run | Not measured | — |
+| 50 | 2.31 s | 9 | Not fully timed | Not measured | — |
+| 100 | 2.32 s | 9 | 12 gestures reached approximately page 98 in 7.13 s | 2.87 s | 100.4 KB / 100 pages |
+| 200 | 2.34 s | 9 | 24 gestures reached page 182 in 11.66 s; four additional gestures reached page 200 | 2.52 s | 145.6 KB / 200 pages |
+
+Initial exposure measures when the first page rows appeared, not when every thumbnail finished. Thumbnail images were visibly rendered in the organizer; full-corpus thumbnail completion latency was not instrumented. Swipe timings include adb command round trips and are not frame-time measurements.
+
+Memory samples from `dumpsys meminfo` were: total process PSS 435,335 KB at the 100-page load, 433,815 KB after the 100-page scroll sample, 452,769 KB at the confirmed 200-page load, 451,884 KB after 24 200-page scrolls, and 457,307 KB after 200-page output. Native heap PSS samples ranged from 47,272 to 54,152 KB. These are point samples with mapped libraries included in total PSS, not peak profiling.
+
+The 100-page input was 121,872 B and the output UI reported 100.4 KB. The 200-page input was 186,610 B and the output UI reported 145.6 KB. PDFium reopened both and showed text/image/vector content. The 200-page preview showed Page 1 of 200. Exact object/page comparison and all-page visual inspection were not performed.
+
+## Editing results and limitations
+
+- Duplicate on the 10-page organizer fixture increased the visible last page to Page 11. Undo removed the duplicate; redo restored it.
+- Rotate and removal were manually exercised in separate tool screens; see `MANUAL_ACCEPTANCE_REPORT.md`.
+- Drag reorder attempts did not produce a verifiable order change; reorder is **not accepted**.
+- Organizer-level removal and duplicate/undo/redo at 50/100/200 pages were not measured.
+- No low-memory physical device was available. No peak memory, thermal, jank/frame, temp-file high-water, or cleanup-under-cancel measurement was made.
