@@ -95,6 +95,7 @@ class PdfOptimizationService {
           size: await output.length());
       final after = await analyze(afterInput, cancellation: token);
       onTiming?.call('output_validation', stage.elapsed);
+      token.throwIfCancelled();
       if (after.info.pageCount != before.info.pageCount ||
           after.pages.length != before.pages.length ||
           !_sameDimensions(before.pages, after.pages) ||

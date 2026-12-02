@@ -42,3 +42,11 @@ The 100-page input was 121,872 B and the output UI reported 100.4 KB. The 200-pa
 ## Phase 4F targeted drag check (2026-12-02)
 
 The drag handle now uses an explicit `ReorderableDragStartListener`. On the offline ARM64 API 37 release emulator, dragging original page 1 to the visible seventh position changed row dimensions and produced a new PDF. The PDFium result preview showed original page 2 at output page 1 and original page 1 at output page 7; text remained selectable. Undo restored the original first-page dimensions and redo reapplied the move. This targeted 10-page interaction does not cover last-to-first, multiple middle moves, or drag reordering in the 200-page UI. Automated session tests cover a 200-page sequence and undo/redo, but do not substitute for that device check.
+
+## Phase 4G generated fixture and Android observation (2026-12-02)
+
+A test-only generator (`tool/generate_phase4g_fixtures.dart`) created separate 10/50/100/200-page PDFs with unique selectable page markers, vector rectangles, and alternating page formats. They were copied to the offline ARM64 API 37 emulator. The observed input sizes were 9,110 / 32,693 / 62,642 / 122,426 bytes. The generator output is synthetic and remains outside Git.
+
+The 200-page organizer displayed its initial rows and scrolled to the final pages using repeated gestures. A single `dumpsys meminfo` point sample while the 200-page editor was open reported total PSS 363,760 KB, RSS 410,528 KB, and native heap PSS 37,848 KB. This is not a peak or a load-time measurement. No controlled loading/thumbnail latency was captured for these new fixtures, and no exact jank/frame-time or temp-storage high-water measure was made.
+
+A last-to-first drag attempt changed the actual exported PDF order, but did not satisfy acceptance: unique text markers showed original page 200 at output page 186, not page 1. The resulting document retained 200 pages, unique text and mixed page dimensions, and opened in the PDF viewer. This is evidence of a partial reorder, not a successful last-to-first move. Multiple sequential middle-page moves and device undo/redo after multiple moves remain unverified. The earlier 10-page first-to-seventh reorder remains the only accepted device drag case.

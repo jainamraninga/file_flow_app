@@ -43,3 +43,34 @@ Point process memory samples during organizer/batch activity ranged from 433,815
 No benchmark result is claimed for the requested 1, 10, 25, 50, or 100 MB tiers or for text-heavy, vector-heavy, photo/image-heavy, scanned, already-compressed, mixed real-world, form, or annotation corpora. Only one of four presets was used in the 200-page repeated batch. The eight inputs were identical copies, not independent representative documents. The other three presets have not been benchmarked on this corpus. There was no three-run repeat of each content/size/preset combination, no quality score or pixel comparison, and no annotation/form preservation check.
 
 These gaps are release blockers. Do not extrapolate savings or processing time from the tiny fixtures. Unsupported image filters, color spaces and masks may be preserved without recompression; FileFlow does not yet display the engine's full per-image skip report.
+
+## Phase 4G deterministic harness and acceptance (2026-12-02)
+
+A development-only harness is available at `test/compression_benchmark_harness_test.dart`. It uses the production `PdfOptimizationService`, records `Stopwatch` elapsed time plus service stage timings, periodically samples host-process RSS, and validates output by reopening it with the existing engine and comparing page count, page dimensions/rotation, and extracted text. It writes JSON records, including errors/timeouts, to a caller-selected path. It is not a PDFium visual comparison and does not check forms, annotations, links, signatures, or image quality. RSS samples every 20 ms can miss short peaks. Run it only with representative fixture files stored outside Git.
+
+Example manifest (`/tmp/fileflow-bench-manifest.json`):
+
+```json
+{
+  "fixtures": [
+    {"id":"text-1mb","content_type":"text-heavy","path":"/tmp/fileflow-fixtures/text-1mb.pdf","repeats":3,"presets":["lossless","fast","recommended","maximum"],"timeout_seconds":900},
+    {"id":"photo-25mb","content_type":"image-heavy","path":"/tmp/fileflow-fixtures/photo-25mb.pdf","repeats":3,"presets":["recommended","maximum"],"timeout_seconds":1800}
+  ]
+}
+```
+
+Reproduce with:
+
+```bash
+FILEFLOW_BENCHMARK_MANIFEST=/tmp/fileflow-bench-manifest.json \
+FILEFLOW_BENCHMARK_RESULTS=/tmp/fileflow-bench-results.json \
+flutter test test/compression_benchmark_harness_test.dart
+```
+
+The manifest is intentionally caller-supplied: no representative, legally usable 1/10/25/50/100 MB corpus was available in this acceptance pass. The harness was not run against the requested matrix. No Phase 4G reduction, timing, or quality results are claimed for those content classes, tiers, four presets, or triplicate repeats. Result JSON must be retained with the fixture manifest to make a run auditable.
+
+### Phase 4G cancellation observation
+
+On the offline ARM64 API 37/16 KB emulator, a 34,195,262-byte image-heavy copy was added to a batch that already contained two completed outputs. The user cancellation was issued while logs showed the item entering `native_compression`; the native stage returned after 59 ms and there was no output-validation stage or published compressed output. The existing outputs remained complete, the item showed Cancelled, the pending job did not start, the app stayed responsive, and the selected source copy remained byte-for-byte 34,195,262 bytes. This proves cancellation was accepted around the native stage and the operation did not publish an output. It does not prove that Rust was interrupted mid-kernel; the call may have completed near the cancellation request. Separate deterministic service tests cancel after native callback registration and after output validation, asserting original preservation and output cleanup.
+
+The 524,477 ms historical timing remains retained. It was not reproduced in this pass: **Unreproduced historical timing anomaly; root cause unknown.**

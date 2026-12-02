@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fileflow/features/processing/models/batch_compression.dart';
 import 'package:fileflow/features/processing/models/pdf_optimization_config.dart';
 import 'package:fileflow/features/processing/models/processing_models.dart';
@@ -94,5 +96,156 @@ void main() {
         resumed
             .every((item) => item.status == BatchCompressionStatus.completed),
         isTrue);
+  });
+
+  test('cancellation before the first document starts no work', () async {
+    final cancellation = CancellationToken()..cancel();
+    var calls = 0;
+    final runner =
+        BatchCompressionRunner((input, _, {required cancellation}) async {
+      calls++;
+      return _result(input, calls);
+    });
+
+    final result = await runner.run(
+      entries:
+          files.map((input) => BatchCompressionEntry(input: input)).toList(),
+      preset: preset,
+      cancellation: cancellation,
+    );
+
+    expect(calls, 0);
+    expect(result.map((entry) => entry.status),
+        everyElement(BatchCompressionStatus.cancelled));
+  });
+
+  test('active processor barrier records cancellation after native return',
+      () async {
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final cancellation = CancellationToken();
+    final calls = <String>[];
+    final runner =
+        BatchCompressionRunner((input, _, {required cancellation}) async {
+      calls.add(input.name);
+      started.complete();
+      await release.future;
+      // This models a native call that returns after cancellation was
+      // requested. The runner must not publish its result as completed.
+      cancellation.throwIfCancelled();
+      return _result(input, 1);
+    });
+
+    final run = runner.run(
+      entries:
+          files.map((input) => BatchCompressionEntry(input: input)).toList(),
+      preset: preset,
+      cancellation: cancellation,
+    );
+    await started.future;
+    cancellation.cancel();
+    release.complete();
+    final result = await run;
+
+    expect(calls, ['a.pdf']);
+    expect(result.map((entry) => entry.status), [
+      BatchCompressionStatus.cancelled,
+      BatchCompressionStatus.cancelled,
+      BatchCompressionStatus.cancelled,
+    ]);
+  });
+
+  test('cancellation between documents preserves completed result', () async {
+    final cancellation = CancellationToken();
+    final calls = <String>[];
+    final runner =
+        BatchCompressionRunner((input, _, {required cancellation}) async {
+      calls.add(input.name);
+      if (input.name == 'b.pdf') cancellation.cancel();
+      return _result(input, calls.length);
+    });
+
+    final result = await runner.run(
+      entries:
+          files.map((input) => BatchCompressionEntry(input: input)).toList(),
+      preset: preset,
+      cancellation: cancellation,
+    );
+
+    expect(calls, ['a.pdf', 'b.pdf']);
+    expect(result[0].status, BatchCompressionStatus.completed);
+    expect(result[0].result!.operationId, 'batch-1');
+    expect(result[1].status, BatchCompressionStatus.completed);
+    expect(result[1].result!.operationId, 'batch-2');
+    expect(result[2].status, BatchCompressionStatus.cancelled);
+  });
+
+  test('retry processes only failed entries and leaves successful outputs',
+      () async {
+    final calls = <String>[];
+    final original = [
+      BatchCompressionEntry(
+        input: files[0],
+        status: BatchCompressionStatus.completed,
+        result: _result(files[0], 1),
+      ),
+      BatchCompressionEntry(
+        input: files[1],
+        status: BatchCompressionStatus.failed,
+        error: 'temporary unavailable input',
+      ),
+      BatchCompressionEntry(
+        input: files[2],
+        status: BatchCompressionStatus.completed,
+        result: _result(files[2], 3),
+      ),
+    ];
+    final runner =
+        BatchCompressionRunner((input, _, {required cancellation}) async {
+      calls.add(input.name);
+      return _result(input, 4);
+    });
+
+    final retried = await runner.run(
+      entries: original,
+      preset: preset,
+      cancellation: CancellationToken(),
+    );
+
+    expect(calls, ['b.pdf']);
+    expect(retried[0].result!.operationId, 'batch-1');
+    expect(retried[2].result!.operationId, 'batch-3');
+    expect(retried[1].status, BatchCompressionStatus.completed);
+    expect(retried[1].result!.operationId, 'batch-4');
+    expect(original[1].status, BatchCompressionStatus.failed);
+  });
+
+  test('repeated failed retries do not mutate prior successful state',
+      () async {
+    final completed = BatchCompressionEntry(
+      input: files.first,
+      status: BatchCompressionStatus.completed,
+      result: _result(files.first, 1),
+    );
+    final failed = BatchCompressionEntry(
+      input: files[1],
+      status: BatchCompressionStatus.failed,
+      error: 'still unavailable',
+    );
+    final runner = BatchCompressionRunner((input, _,
+            {required cancellation}) async =>
+        throw StateError('still unavailable'));
+
+    var state = [completed, failed];
+    for (var attempt = 0; attempt < 3; attempt++) {
+      state = await runner.run(
+        entries: state,
+        preset: preset,
+        cancellation: CancellationToken(),
+      );
+      expect(state.first.result!.operationId, 'batch-1');
+      expect(state.first.status, BatchCompressionStatus.completed);
+      expect(state.last.status, BatchCompressionStatus.failed);
+    }
   });
 }

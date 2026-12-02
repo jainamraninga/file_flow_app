@@ -12,3 +12,7 @@
 10. Release hardening, performance, accessibility, and broader device validation.
 
 Repair PDF is deferred. Permanent qpdf integration is deferred and remains isolated on the experiment branch. Phase 4 is not complete; Phase 5 has not started.
+
+## Phase 4G status (2026-12-02)
+
+Final deterministic acceptance remains **RELEASE ON HOLD**. The Android large-item cancellation workflow now has one observed pass around native compression, with source/original outputs preserved and no cancelled output published; native mid-call interruption is not proven. Android retry after a recoverable transient error remains unverified. The 200-page last-to-first drag did not reach the requested first position, and repeated middle moves plus multi-move undo/redo are outstanding. A repeatable development-only benchmark harness exists, but the representative content/size/preset matrix, three-run measurements, and PDFium visual quality checks were not executed. Phase 5 remains not started.

@@ -30,3 +30,11 @@
 - The organizer drag handle is now an explicit drag-start target. One first-to-seventh Android reorder was verified through the exported PDF, including selectable text, page dimensions, undo and redo. Other drag paths and 200-page UI reordering still need manual acceptance.
 - Compression elapsed time now uses monotonic `Stopwatch`; instrumentation logs stage durations in debug builds. The old 524,477 ms event remains unexplained until a controlled Android repeat is completed.
 - Active batch cancellation on Android, valid retry, repeated batch timing/memory, representative 1/10/25/50/100 MB compression across content classes/presets, and visual quality comparison remain release blockers. No performance or quality claims are extrapolated from the tiny synthetic benchmark.
+
+## Phase 4G acceptance gaps (2026-12-02)
+
+- Batch cancellation on Android is accepted at the workflow level around the native stage (completed outputs and source retained; no cancelled output published); a mid-native-call interrupt is not demonstrated. Cancellation remains cooperative at native task boundaries.
+- Android retry after a recoverable/transient processing failure remains unverified. Automated state tests do not establish picker, UI, or history behavior on device.
+- The 200-page organizer drag did not achieve last-to-first; the exported marker sequence placed the source last page at position 186. Repeated middle moves and multi-step undo/redo on device remain unverified.
+- Compression harness memory readings are periodic host-process RSS samples, not native peak memory; it does not perform PDFium visual comparisons or test form/annotation/link/signature preservation. No representative Phase 4G fixture matrix was run.
+- The historical 524,477 ms reading remains unexplained and unreproduced: “Unreproduced historical timing anomaly; root cause unknown.”

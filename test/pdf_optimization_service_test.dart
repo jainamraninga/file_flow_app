@@ -186,4 +186,48 @@ void main() {
     expect(File('${root.path}/large - compressed.pdf').existsSync(), isFalse);
     expect(await largeFile.exists(), isTrue);
   });
+
+  test('active compression cancellation removes its output and preserves input',
+      () async {
+    final original = await source.readAsBytes();
+    final token = CancellationToken();
+    var reachedNativeOperation = false;
+    await expectLater(
+      service.compress(
+        input(),
+        cancellation: token,
+        onProgress: (_) {
+          reachedNativeOperation = true;
+          token.cancel();
+        },
+      ),
+      throwsA(isA<ProcessingFailure>()),
+    );
+    expect(reachedNativeOperation, isTrue);
+    expect(File('${root.path}/source - compressed.pdf').existsSync(), isFalse);
+    expect(await source.readAsBytes(), original);
+  });
+
+  test('cancellation requested at validation completion removes the output',
+      () async {
+    final original = await source.readAsBytes();
+    final token = CancellationToken();
+    var validationCompleted = false;
+    await expectLater(
+      service.compress(
+        input(),
+        cancellation: token,
+        onTiming: (stage, _) {
+          if (stage == 'output_validation') {
+            validationCompleted = true;
+            token.cancel();
+          }
+        },
+      ),
+      throwsA(isA<ProcessingFailure>()),
+    );
+    expect(validationCompleted, isTrue);
+    expect(File('${root.path}/source - compressed.pdf').existsSync(), isFalse);
+    expect(await source.readAsBytes(), original);
+  });
 }

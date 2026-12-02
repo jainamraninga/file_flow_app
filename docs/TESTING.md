@@ -48,3 +48,11 @@ The Android organizer drag handle is now explicit. A first-to-seventh drag produ
 Compression duration fields now use monotonic stopwatches. Debug logs expose queue wait, input preparation, native compression, output validation, export publication, history persistence, per-document total, and batch total. One repeated Android batch run was captured, but three-run timing and synchronized memory sampling remain outstanding; the historical 524,477 ms duration remains in the benchmark report and is not explained by the code correction alone.
 
 The ARM64 release emulator completed one eight-file 200-page Recommended run in 5.61 s and two 32.61 MB image-heavy single-file runs in 1,079 ms and 1,173 ms. All completed before an active cancellation could be verified. No concurrent memory sample or image-quality comparison was captured; these limited runs do not complete the benchmark acceptance matrix.
+
+## Phase 4G test and benchmark tools
+
+The deterministic batch cancellation/retry cases are in `test/batch_compression_test.dart` and service cleanup cases in `test/pdf_optimization_service_test.dart`. They use completers/injected processors and synchronous callbacks; production code has no artificial delay hook. One service cancellation check runs after output analysis, ensuring cancellation there rejects and cleans up the output.
+
+`test/compression_benchmark_harness_test.dart` is opt-in using `FILEFLOW_BENCHMARK_MANIFEST` and `FILEFLOW_BENCHMARK_RESULTS`; the manifest schema and command are documented in `COMPRESSION_BENCHMARKS.md`. Store manifests, fixtures, and result JSON outside Git. The test returns successfully without running when those environment variables are absent. It does not compare rendered visual quality.
+
+`tool/generate_phase4g_fixtures.dart [output-directory]` generates synthetic numbered 10/50/100/200-page mixed text/vector PDFs. Default output is under the system temp directory. These fixtures support organizer acceptance only and are not a representative compression corpus.

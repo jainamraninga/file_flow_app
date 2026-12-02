@@ -64,3 +64,24 @@ Detailed records: `MANUAL_ACCEPTANCE_REPORT.md`, `PDF_ORGANIZER_STRESS_TESTS.md`
 3. Verify the remaining required drag patterns, including last-to-first, middle moves and a 200-page Android reorder/output.
 
 Phase 5 has not started. Phase 4 must remain open until these blockers are resolved and approved.
+
+## Phase 4G acceptance update (2026-12-02)
+
+Added deterministic batch-runner cancellation/retry tests and service cancellation checks at native-stage registration and output-validation completion. Cancellation now checks the token after output analysis so an unaccepted result is cleaned up. The full runner tests preserve completed entries, leave pending work unstarted, and target retries to failed entries. An offline Android debug run cancelled a 34,195,262-byte image-heavy item around its native-compression stage, kept two existing outputs, did not publish the cancelled output, did not start pending work, and left the selected source unchanged. This does not establish mid-call native interruption. Android valid-failure retry remains unverified.
+
+The 200-page organizer fixture opened and scrolled; a point-in-time process sample was PSS 363,760 KB / RSS 410,528 KB. The last-to-first drag produced a reordered 200-page PDF, but placed original page 200 at page 186, so it failed the requested target. Repeated middle moves and multi-move undo/redo remain pending.
+
+A development-only JSON benchmark harness is added, but the requested representative fixture matrix was unavailable and the harness was not run against it. PDFium visual comparisons, forms/annotations preservation, preset coverage, repeated runs, and matrix memory measurements remain unverified. The old 524,477 ms record remains historical: **Unreproduced historical timing anomaly; root cause unknown.**
+
+**Final recommendation: RELEASE ON HOLD.** The deterministic tests and single Android cancellation run improve evidence, but valid retry on-device, remaining organizer gestures, representative repeated compression/quality benchmarks, and release APK offline installation/use are not accepted. Phase 5 has not started; `main` and the qpdf experiment are unchanged.
+
+### Final Phase 4G regression/build results
+
+- `flutter pub get`: passed; dependency files unchanged.
+- `dart format --output=none --set-exit-if-changed .`: passed after formatting the new generator; 57 Dart files checked, no changes.
+- `flutter analyze`: passed with no issues.
+- `flutter test`: passed 45 tests; `flutter test --concurrency=1`: passed 45 tests; three additional consecutive default parallel runs each passed 45 tests.
+- Debug APK build passed. Split release build passed for ARMv7, ARM64, and x86_64. Exact sizes: debug 276,519,293 B; ARMv7 45,613,590 B; ARM64 54,315,152 B; x86_64 59,901,991 B.
+- ARM64 release APK installed and launched offline on the 16 KB emulator. It completed one local 10-page batch compression (8.9 KB to 5.4 KB as shown, 89 ms UI duration). This is a smoke check only.
+
+The recommendation remains **RELEASE ON HOLD**, because release smoke does not close Android valid retry or organizer interaction gaps, and no representative benchmark corpus/visual quality matrix was run. Exact release limitations are enumerated above and in the manual acceptance report.
