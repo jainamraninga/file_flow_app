@@ -2,6 +2,16 @@
 
 Date: 2026-12-01. All measurements below came from the offline Android ARM64 API 37 emulator, unless noted. Inputs were synthetic functional fixtures, not representative customer documents.
 
+## Phase 4F timing correction (2026-12-02)
+
+Compression and structural-edit elapsed durations now use Dart `Stopwatch` instead of subtracting wall-clock `DateTime.now()` values. Batch debug diagnostics record queue wait, input preparation, native compression, output validation, file publication during export, history persistence, per-document total, and total batch time. This fixes a measurement defect that could produce a large duration if the system clock changed while work was active. It does **not** prove that a clock adjustment caused the previously observed 524,477 ms reading: that original event was not reproduced, and no controlled three-run batch with sampled memory was completed in this Phase 4F pass. The old result remains retained below and must not be averaged away.
+
+## Offline Android repeat (2026-12-02)
+
+One additional batch was run in the ARM64 API 37 release app with networking disabled. Eight byte-identical 200-page mixed PDFs (each app-reported 182.2 KB) used Recommended compression; all eight completed, each output was app-reported as 105.9 KB (about 41.9% smaller, rounded UI values). Per-document elapsed values from monotonic debug timing were 763, 693, 683, 692, 740, 673, 666, and 675 ms. Median: 687.5 ms; maximum: 763 ms; total batch elapsed: 5,610 ms. Stage logs showed input preparation 430–504 ms, native compression 62–72 ms, and output validation 169–183 ms per document. No errors or timeouts occurred. These are eight identical synthetic inputs in one run, not three independent representative repeats; quality comparison and synchronized memory sampling were not performed.
+
+Two further single-document runs used the 32.61 MB `large_cancel_10_pages.pdf` image-heavy fixture and a byte-identical copy. Reported total durations were 1,079 ms and 1,173 ms; both outputs remained 32.61 MB (no measured reduction at displayed precision). Both completed before the cancellation tap could be verified, so neither demonstrates active cancellation. The second copy remains queued. No peak or synchronized process-memory sample, free-storage measurement, or visual comparison was recorded for these operations.
+
 ## Existing tiny vector/text fixture
 
 | Preset / operation | Input | Output | Change | Duration | Validation |

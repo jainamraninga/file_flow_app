@@ -36,6 +36,8 @@ typedef BatchCompressionProcessor = Future<ProcessingResult> Function(
 
 typedef BatchCompressionUpdate = void Function(
     List<BatchCompressionEntry> entries, int finished, int total);
+typedef BatchCompressionTiming = void Function(
+    int documentIndex, String stage, Duration elapsed);
 
 /// Runs one document at a time and retains successful entries when another
 /// document fails or the user cancels.
@@ -49,6 +51,7 @@ class BatchCompressionRunner {
     required PdfCompressionPreset preset,
     required CancellationToken cancellation,
     BatchCompressionUpdate? onUpdate,
+    BatchCompressionTiming? onTiming,
   }) async {
     final states = List<BatchCompressionEntry>.of(entries);
     final candidates = <int>[
@@ -59,6 +62,7 @@ class BatchCompressionRunner {
           i,
     ];
     var finished = 0;
+    final batchClock = Stopwatch()..start();
     for (final index in candidates) {
       if (cancellation.isCancelled) {
         states[index] = states[index].copyWith(
@@ -70,6 +74,8 @@ class BatchCompressionRunner {
       states[index] = states[index].copyWith(
           status: BatchCompressionStatus.processing, clearError: true);
       onUpdate?.call(List.unmodifiable(states), finished, candidates.length);
+      onTiming?.call(index, 'queue_wait', batchClock.elapsed);
+      final documentClock = Stopwatch()..start();
       try {
         final result = await _compress(states[index].input, preset,
             cancellation: cancellation);
@@ -82,6 +88,7 @@ class BatchCompressionRunner {
                 : BatchCompressionStatus.failed,
             error: '$error');
       }
+      onTiming?.call(index, 'document_total', documentClock.elapsed);
       finished++;
       onUpdate?.call(List.unmodifiable(states), finished, candidates.length);
     }

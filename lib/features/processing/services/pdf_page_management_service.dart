@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart' as pw_pdf;
 import 'package:pdf/widgets.dart' as pw;
@@ -116,9 +116,10 @@ class PdfPageManagementService {
     if (session.pages.isEmpty) {
       throw const PdfManagementFailure('A PDF must contain at least one page.');
     }
-    final started = DateTime.now();
+    final elapsed = Stopwatch()..start();
     final output = await _outputFiles.createOutput(outputName, 'pdf');
     var activeTask = <PdfTask<void>>[];
+    final retainedSourceReaders = <FileSource>[];
     token.onCancel(() {
       for (final task in activeTask) {
         task.cancel();
@@ -135,14 +136,27 @@ class PdfPageManagementService {
       try {
         final task =
             _pdf.rewrite(PdfFile(File(first.path)), sink, (editor) async {
-          final startIndices = <String, int>{};
+          final sourcePageIndices = <String, Map<int, int>>{};
           var count = first.pages.length;
-          // Include all pages from other source PDFs once, preserving their dimensions.
+          // Append only the pages this session references. Explicit page lists
+          // avoid the engine's implicit all-pages source reader and give every
+          // original page a stable output index for the final reorder.
           for (final source
               in session.sources.where((source) => source.id != first.id)) {
-            startIndices[source.id] = count;
-            await editor.appendPages(PdfFile(File(source.path)));
-            count += source.pages.length;
+            final usedIndices = <int>{
+              for (final page in orderedPages)
+                if (page.sourceDocumentId == source.id) page.originalPageIndex,
+            }.toList();
+            if (usedIndices.isEmpty) continue;
+            final pageIndices = <int, int>{};
+            final sourceReader = await FileSource.open(File(source.path));
+            retainedSourceReaders.add(sourceReader);
+            await editor.appendPages(PdfInput(sourceReader),
+                pages: PdfPages.list(usedIndices));
+            for (final originalIndex in usedIndices) {
+              pageIndices[originalIndex] = count++;
+            }
+            sourcePageIndices[source.id] = pageIndices;
           }
           final usedPages = <String, int>{};
           final finalIndices = <int>[];
@@ -153,19 +167,26 @@ class PdfPageManagementService {
             if (source == null) {
               throw const PdfManagementFailure('A page source is missing.');
             }
-            final base = source.id == first.id ? 0 : startIndices[source.id]!;
+            final index = source.id == first.id
+                ? page.originalPageIndex
+                : sourcePageIndices[source.id]?[page.originalPageIndex];
+            if (index == null) {
+              throw const PdfManagementFailure(
+                  'A selected source page could not be mapped.');
+            }
             final originalKey = '${source.id}:${page.originalPageIndex}';
             final prior = usedPages[originalKey];
             if (prior != null) {
               final at = count;
+              final sourceReader = await FileSource.open(File(source.path));
+              retainedSourceReaders.add(sourceReader);
               await editor.appendPages(
-                PdfFile(File(source.path)),
+                PdfInput(sourceReader),
                 pages: PdfPages.single(page.originalPageIndex),
               );
               count++;
               finalIndices.add(at);
             } else {
-              final index = base + page.originalPageIndex;
               usedPages[originalKey] = index;
               finalIndices.add(index);
             }
@@ -208,7 +229,7 @@ class PdfPageManagementService {
         outputName: p.basename(output.path),
         inputBytes: inputBytes,
         outputBytes: await output.length(),
-        duration: DateTime.now().difference(started),
+        duration: elapsed.elapsed,
         pageCount: orderedPages.length,
         createdAt: DateTime.now(),
       );
@@ -218,11 +239,21 @@ class PdfPageManagementService {
       if (error is PdfCancelled) {
         throw const ProcessingFailure('PDF processing was cancelled.');
       }
-      throw PdfManagementFailure(
-          'Could not create the PDF. The input may be encrypted, damaged, or unsupported.',
-          error);
+      final rawDetail = error.toString().replaceAll(RegExp(r'[\r\n]+'), ' ');
+      final safeDetail = rawDetail
+          .replaceAll(RegExp(r'(?<![A-Za-z0-9])(?:/[^\s:]+)+'), '<path>')
+          .replaceAll(RegExp(r'\b[A-Fa-f0-9]{48,}\b'), '<redacted-data>');
+      debugPrint(
+          'PDF export diagnostic: operation=$toolName sources=${session.sources.length} pages=${session.pages.length} errorType=${error.runtimeType} detail=$safeDetail');
+      final message = error is PdfIoFailed
+          ? 'The PDF engine could not read page data from a selected source. The original documents are unchanged.'
+          : 'Could not create the PDF. The input may be encrypted, damaged, or unsupported.';
+      throw PdfManagementFailure(message, error);
     } finally {
       activeTask = [];
+      for (final sourceReader in retainedSourceReaders) {
+        await sourceReader.close();
+      }
     }
   }
 

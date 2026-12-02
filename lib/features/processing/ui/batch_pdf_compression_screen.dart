@@ -24,9 +24,13 @@ class _BatchPdfCompressionScreenState extends State<BatchPdfCompressionScreen> {
   final _history = ConversionHistoryRepository();
   final _outputs = OutputFileService();
   final _items = <BatchCompressionEntry>[];
-  late final _runner = BatchCompressionRunner((input, preset,
-          {required cancellation}) =>
-      _service.compress(input, preset: preset, cancellation: cancellation));
+  int _activeDocument = 0;
+  late final _runner = BatchCompressionRunner(
+      (input, preset, {required cancellation}) => _service.compress(input,
+          preset: preset,
+          cancellation: cancellation,
+          onTiming: (stage, elapsed) => debugPrint(
+              'FileFlow batch timing document=$_activeDocument stage=$stage elapsed_ms=${elapsed.inMilliseconds}')));
   PdfCompressionPreset _preset = PdfCompressionPreset.recommended;
   CancellationToken? _cancellation;
   int _finished = 0;
@@ -74,6 +78,7 @@ class _BatchPdfCompressionScreenState extends State<BatchPdfCompressionScreen> {
       return;
     }
     final cancellation = CancellationToken();
+    final batchClock = Stopwatch()..start();
     setState(() {
       _busy = true;
       _error = null;
@@ -96,6 +101,9 @@ class _BatchPdfCompressionScreenState extends State<BatchPdfCompressionScreen> {
         preset: _preset,
         cancellation: cancellation,
         onUpdate: (entries, finished, total) {
+          final activeIndex = entries.indexWhere(
+              (entry) => entry.status == BatchCompressionStatus.processing);
+          if (activeIndex >= 0) _activeDocument = activeIndex + 1;
           if (mounted) {
             setState(() {
               _items
@@ -106,6 +114,8 @@ class _BatchPdfCompressionScreenState extends State<BatchPdfCompressionScreen> {
             });
           }
         },
+        onTiming: (index, stage, elapsed) => debugPrint(
+            'FileFlow batch timing document=${index + 1} stage=$stage elapsed_ms=${elapsed.inMilliseconds}'),
       );
       if (!mounted) return;
       setState(() {
@@ -117,9 +127,14 @@ class _BatchPdfCompressionScreenState extends State<BatchPdfCompressionScreen> {
         if (entry.status == BatchCompressionStatus.completed &&
             entry.result != null &&
             !existingResultIds.contains(entry.result!.operationId)) {
+          final historyClock = Stopwatch()..start();
           await _history.add(entry.result!);
+          debugPrint(
+              'FileFlow batch timing stage=history_persistence elapsed_ms=${historyClock.elapsedMilliseconds}');
         }
       }
+      debugPrint(
+          'FileFlow batch timing stage=total elapsed_ms=${batchClock.elapsedMilliseconds}');
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     } finally {
@@ -148,7 +163,10 @@ class _BatchPdfCompressionScreenState extends State<BatchPdfCompressionScreen> {
       for (final entry in completed) {
         final file = File(entry.result!.outputPath);
         if (!await file.exists()) continue;
+        final publicationClock = Stopwatch()..start();
         final uri = await _outputs.export(file, mimeType: 'application/pdf');
+        debugPrint(
+            'FileFlow batch timing stage=file_publication elapsed_ms=${publicationClock.elapsedMilliseconds}');
         if (uri == null) break;
         saved++;
       }

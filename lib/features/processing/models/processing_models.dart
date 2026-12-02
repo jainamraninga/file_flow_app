@@ -43,6 +43,9 @@ class ProcessingProgress {
   double get fraction => total == 0 ? 0 : completed / total;
 }
 
+typedef ProcessingTimingCallback = void Function(
+    String stage, Duration elapsed);
+
 class ProcessingFailure implements Exception {
   const ProcessingFailure(this.message, [this.cause]);
   final String message;

@@ -61,4 +61,18 @@ void main() {
     session.movePage(0, 1);
     expect(session.canRedo, isFalse);
   });
+
+  test('200-page reorder sequence remains undoable and redoable', () {
+    final input = source('large', 200);
+    final session = PdfEditingSession(sources: [input], pages: input.pages);
+    session.movePage(0, 199);
+    expect(session.pages.first.id, 'large:1');
+    expect(session.pages.last.id, 'large:0');
+    session.movePage(199, 0);
+    expect(session.pages.first.id, 'large:0');
+    session.undo();
+    expect(session.pages.first.id, 'large:1');
+    session.redo();
+    expect(session.pages.first.id, 'large:0');
+  });
 }

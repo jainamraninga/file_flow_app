@@ -38,3 +38,13 @@ Integration-branch whole-app APK sizes: debug 302,028,825 B; ARMv7 45,597,210 B;
 The experiment branch was revalidated on 2026-12-01: `flutter pub get` completed; formatting check, analyzer, serial test suite, three consecutive default parallel test suites, debug APK, and split release APK builds passed. Full validation must be repeated on `release/phase-4-stable` before production review. Manual Android results and blockers are in `MANUAL_ACCEPTANCE_REPORT.md`; stress measurements are in `PDF_ORGANIZER_STRESS_TESTS.md`.
 
 The experiment-branch release APKs were approximately 45.6 MB ARMv7, 54.3 MB ARM64, and 59.9 MB x86_64. These are whole-app artifacts. Do not mark Phase 4 accepted from automated tests/builds alone.
+
+## Phase 4F targeted regression (2026-12-02)
+
+Automated tests added for insertion at the beginning/middle/end, multi-page source ordering, a 50-page image/text/vector appendix with mixed A4/A5 dimensions, image rendering, and 200-page session reorder plus undo/redo. The exact 10+50-page emulator fixture was also exported on the offline ARM64 API 37 emulator. The 60-page output took 2.8 s, reopened in PDFium, and an independent existing-engine check matched every extracted text page and dimension to the two input PDFs. The originals remained unchanged.
+
+The Android organizer drag handle is now explicit. A first-to-seventh drag produced a PDF whose first text page was source page 2 and whose seventh text page was source page 1. Device undo/redo restored and reapplied the first-page dimensions. Last-to-first, middle repeated drag, and 200-page device reorder are not yet accepted.
+
+Compression duration fields now use monotonic stopwatches. Debug logs expose queue wait, input preparation, native compression, output validation, export publication, history persistence, per-document total, and batch total. One repeated Android batch run was captured, but three-run timing and synchronized memory sampling remain outstanding; the historical 524,477 ms duration remains in the benchmark report and is not explained by the code correction alone.
+
+The ARM64 release emulator completed one eight-file 200-page Recommended run in 5.61 s and two 32.61 MB image-heavy single-file runs in 1,079 ms and 1,173 ms. All completed before an active cancellation could be verified. No concurrent memory sample or image-quality comparison was captured; these limited runs do not complete the benchmark acceptance matrix.

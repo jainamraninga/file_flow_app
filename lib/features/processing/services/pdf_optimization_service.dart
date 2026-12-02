@@ -64,12 +64,16 @@ class PdfOptimizationService {
   Future<ProcessingResult> compress(DocumentInput input,
       {PdfCompressionPreset preset = PdfCompressionPreset.recommended,
       CancellationToken? cancellation,
-      ProcessingProgressCallback? onProgress}) async {
+      ProcessingProgressCallback? onProgress,
+      ProcessingTimingCallback? onTiming}) async {
     _validate(input);
     final token = cancellation ?? CancellationToken();
     token.throwIfCancelled();
-    final started = DateTime.now();
+    final elapsed = Stopwatch()..start();
+    var stage = Stopwatch()..start();
     final before = await analyze(input, cancellation: token);
+    onTiming?.call('input_preparation', stage.elapsed);
+    stage = Stopwatch()..start();
     final output = await _outputs.createOutput(
         '${p.basenameWithoutExtension(input.name)} - compressed', 'pdf');
     final sink = await FileSink.open(output);
@@ -78,13 +82,19 @@ class PdfOptimizationService {
     token.onCancel(task.cancel);
     onProgress?.call(const ProcessingProgress(0, 1, 'Optimizing PDF'));
     try {
-      await task;
+      try {
+        await task;
+      } finally {
+        onTiming?.call('native_compression', stage.elapsed);
+      }
       token.throwIfCancelled();
+      stage = Stopwatch()..start();
       final afterInput = DocumentInput(
           path: output.path,
           name: p.basename(output.path),
           size: await output.length());
       final after = await analyze(afterInput, cancellation: token);
+      onTiming?.call('output_validation', stage.elapsed);
       if (after.info.pageCount != before.info.pageCount ||
           after.pages.length != before.pages.length ||
           !_sameDimensions(before.pages, after.pages) ||
@@ -101,7 +111,7 @@ class PdfOptimizationService {
           outputName: p.basename(output.path),
           inputBytes: input.size,
           outputBytes: await output.length(),
-          duration: DateTime.now().difference(started),
+          duration: elapsed.elapsed,
           pageCount: after.info.pageCount,
           createdAt: DateTime.now(),
           details: preset.label);

@@ -362,6 +362,7 @@ class _PdfManagementScreenState extends State<PdfManagementScreen> {
         animation: session,
         builder: (context, _) => ReorderableListView.builder(
           itemCount: session.pages.length,
+          buildDefaultDragHandles: false,
           onReorderItem: (oldIndex, newIndex) =>
               setState(() => session.movePage(oldIndex, newIndex)),
           itemBuilder: (context, index) {
@@ -385,7 +386,13 @@ class _PdfManagementScreenState extends State<PdfManagementScreen> {
                 Checkbox(
                     value: page.isSelected,
                     onChanged: (_) => session.toggleSelected(page.id)),
-                const Icon(Icons.drag_handle),
+                ReorderableDragStartListener(
+                  index: index,
+                  child: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.drag_handle),
+                  ),
+                ),
               ]),
               onTap: () => session.toggleSelected(page.id),
             );

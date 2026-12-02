@@ -1,12 +1,12 @@
 # Phase 4 release readiness
 
-Date: 2026-12-01
+Date: 2026-12-02
 Branch under review: `release/phase-4-stable` (based on `54dd606`)
 Experiment branch: `experiment/qpdf-android-poc` (`b35e6b8`, preserved)
 
 ## Recommendation
 
-**HOLD Phase 4 release.** This integration branch has passed the requested automated validation and Android debug install/launch. The Phase 4 acceptance gate is still not met: the Insert Pages UI failed, organizer drag reorder did not produce a verifiable page order change, active batch cancellation was not demonstrated, and the prescribed compression corpus/preset matrix and quality checks remain incomplete.
+**HOLD Phase 4 release.** Targeted Phase 4F work fixed and verified Insert Pages for image-bearing files, and an Android drag reorder now produces the expected exported page sequence with undo/redo. The full automated regression and APK builds pass. Active batch cancellation was still not demonstrated, and the requested representative compression corpus, repeated timings, memory sampling, and image-quality checks remain incomplete.
 
 qpdf integration is **deferred**. This branch contains no qpdf plugin, native libraries, build configuration, dependency, or Repair PDF tool. The separate experiment remains preserved on its branch.
 
@@ -27,7 +27,9 @@ The integration branch was created directly from `origin/main` at `54dd606`. Its
 - Split of a 10-page input into two 5-page outputs showed completion confirmation and two history entries.
 - Standalone Rotate PDF produced a 10-page preview with page one rotated 90 degrees; text, image and vector content rendered.
 - Visual organizer duplicate changed 10 pages to 11; undo and redo reversed/restored that count. Drag reorder did not yield a verifiable order change.
-- Insert Pages with the 10-page base and 50-page second source failed with the generic “Could not create the PDF” message.
+- Insert Pages with a 10-page base and 50-page second source now succeeds after retaining borrowed secondary `FileSource` readers until native rewrite completion. The 60-page output took 2.8 seconds (139,898 B), reopened in PDFium, and matched source text and dimensions page-by-page. An automated 50-page image/text/vector appendix regression passes.
+- Organizer drag handle is now an explicit `ReorderableDragStartListener`. On-device first-to-seventh reorder changed the exported order: output page 1 contained original page 2 and output page 7 contained original page 1. Undo and redo restored/reapplied the dimensions and position.
+- On the offline ARM64 release app, one eight-file synthetic batch finished 8/8 in 5.61 s; all eight 182.2 KB inputs produced 105.9 KB outputs. Two 32.61 MB image-heavy runs each took about 1.1 s and showed no size reduction. These are limited observations, not the requested corpus matrix or three-run quality/memory benchmark. Cancellation was not verified before completion.
 - Eight same-content 200-page PDFs (182.2 KB each) were compressed with the Recommended preset. Each output was 105.9 KB. Seven displayed durations were 755–1,197 ms; one displayed 524,477 ms. The outlier is retained as observed and requires reproduction. The screen-level cancellation tap came after work had progressed; all eight completed, so active cancellation is not accepted.
 - Process PSS samples ranged from 433,815 to 457,307 KB; native heap PSS samples ranged from 47,272 to 54,152 KB. These are isolated `dumpsys meminfo` samples, not peak memory.
 
@@ -41,16 +43,24 @@ The integration branch was created directly from `origin/main` at `54dd606`. Its
 - `flutter build apk --debug`: passed; debug APK installed and launched on the offline emulator.
 - `flutter build apk --release --split-per-abi`: passed.
 
-Exact whole-app APK sizes: debug 302,028,825 B; ARMv7 45,597,210 B; ARM64 54,315,152 B; x86_64 59,901,995 B.
+Exact whole-app APK sizes before Phase 4F: debug 302,028,825 B; ARMv7 45,597,210 B; ARM64 54,315,152 B; x86_64 59,901,995 B.
+
+## Phase 4F validation (2026-12-02)
+
+- `flutter pub get`: passed; no dependency changes.
+- `dart format --output=none --set-exit-if-changed .`: passed; 55 Dart files unchanged.
+- `flutter analyze`: passed with no issues.
+- `flutter test --concurrency=1`: all 37 tests passed.
+- Default parallel `flutter test`: all 37 tests passed in three consecutive runs.
+- Debug APK and split ARMv7/ARM64/x86_64 release APKs built successfully. The ARM64 release APK installed and launched on the offline Android 16 KB emulator.
+- Final whole-app APK sizes: debug 302,033,832 B; ARMv7 45,613,594 B; ARM64 54,315,152 B; x86_64 59,901,995 B.
 
 Detailed records: `MANUAL_ACCEPTANCE_REPORT.md`, `PDF_ORGANIZER_STRESS_TESTS.md`, `COMPRESSION_BENCHMARKS.md`, and `CONCURRENCY_AND_RESOURCE_MANAGEMENT.md`.
 
 ## Blocking acceptance items
 
-1. Diagnose and pass the Insert Pages UI workflow.
-2. Demonstrate reorder in the organizer and verify output order, dimensions, readability and undo/redo.
-3. Exercise active batch cancellation and a valid retry case; verify resource cleanup and outputs.
-4. Complete repeatable benchmarks across text-heavy, vector-heavy, image-heavy, scanned, mixed, already-compressed, and forms/annotations PDFs at the requested 1/10/25/50/100 MB tiers and applicable presets. Record exact bytes, time, memory, integrity, text, dimensions and visual quality.
-5. Complete the remaining manual checks and perform final regression/build validation on this branch.
+1. Exercise active batch cancellation on Android and verify output cleanup, history and app responsiveness; complete a valid retry case.
+2. Complete repeatable benchmarks across text-heavy, vector-heavy, image-heavy, scanned, mixed, already-compressed, and forms/annotations PDFs at the requested 1/10/25/50/100 MB tiers and applicable presets. Record exact bytes, time, memory, integrity, text, dimensions and visual quality.
+3. Verify the remaining required drag patterns, including last-to-first, middle moves and a 200-page Android reorder/output.
 
 Phase 5 has not started. Phase 4 must remain open until these blockers are resolved and approved.

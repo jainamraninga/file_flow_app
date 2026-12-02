@@ -38,3 +38,7 @@ The 100-page input was 121,872 B and the output UI reported 100.4 KB. The 200-pa
 - Drag reorder attempts did not produce a verifiable order change; reorder is **not accepted**.
 - Organizer-level removal and duplicate/undo/redo at 50/100/200 pages were not measured.
 - No low-memory physical device was available. No peak memory, thermal, jank/frame, temp-file high-water, or cleanup-under-cancel measurement was made.
+
+## Phase 4F targeted drag check (2026-12-02)
+
+The drag handle now uses an explicit `ReorderableDragStartListener`. On the offline ARM64 API 37 release emulator, dragging original page 1 to the visible seventh position changed row dimensions and produced a new PDF. The PDFium result preview showed original page 2 at output page 1 and original page 1 at output page 7; text remained selectable. Undo restored the original first-page dimensions and redo reapplied the move. This targeted 10-page interaction does not cover last-to-first, multiple middle moves, or drag reordering in the 200-page UI. Automated session tests cover a 200-page sequence and undo/redo, but do not substitute for that device check.

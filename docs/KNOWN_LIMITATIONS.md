@@ -23,3 +23,10 @@
 - Synthetic organizer first-row exposure and 200-page scroll/output measurements are in `PDF_ORGANIZER_STRESS_TESTS.md`. No frame-time or peak-memory measurements were taken.
 - The required 1/10/25/50/100 MB compression matrix across document classes and presets remains unavailable. The one repeated small synthetic Recommended run included an unexplained 524,477 ms duration outlier. No image-quality comparison was performed.
 - Repair PDF and permanent qpdf integration are deferred. qpdf is not part of this branch's dependencies or production tools.
+
+## Phase 4F update (2026-12-02)
+
+- The Insert Pages secondary-source lifetime defect is fixed and passed the exact 10+50-page offline emulator case and a 50-page image/text/vector regression. The operation retains borrowed file readers until native rewrite completion; it does not load the whole secondary PDF into memory.
+- The organizer drag handle is now an explicit drag-start target. One first-to-seventh Android reorder was verified through the exported PDF, including selectable text, page dimensions, undo and redo. Other drag paths and 200-page UI reordering still need manual acceptance.
+- Compression elapsed time now uses monotonic `Stopwatch`; instrumentation logs stage durations in debug builds. The old 524,477 ms event remains unexplained until a controlled Android repeat is completed.
+- Active batch cancellation on Android, valid retry, repeated batch timing/memory, representative 1/10/25/50/100 MB compression across content classes/presets, and visual quality comparison remain release blockers. No performance or quality claims are extrapolated from the tiny synthetic benchmark.
