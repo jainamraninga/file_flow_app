@@ -50,3 +50,18 @@ A test-only generator (`tool/generate_phase4g_fixtures.dart`) created separate 1
 The 200-page organizer displayed its initial rows and scrolled to the final pages using repeated gestures. A single `dumpsys meminfo` point sample while the 200-page editor was open reported total PSS 363,760 KB, RSS 410,528 KB, and native heap PSS 37,848 KB. This is not a peak or a load-time measurement. No controlled loading/thumbnail latency was captured for these new fixtures, and no exact jank/frame-time or temp-storage high-water measure was made.
 
 A last-to-first drag attempt changed the actual exported PDF order, but did not satisfy acceptance: unique text markers showed original page 200 at output page 186, not page 1. The resulting document retained 200 pages, unique text and mixed page dimensions, and opened in the PDF viewer. This is evidence of a partial reorder, not a successful last-to-first move. Multiple sequential middle-page moves and device undo/redo after multiple moves remain unverified. The earlier 10-page first-to-seventh reorder remains the only accepted device drag case.
+
+## Phase 4H boundary move acceptance (2026-12-03)
+
+The exact-position control was added alongside drag and calls the same `PdfEditingSession.movePage` operation. It validates the 1-based target against the current page count; session IDs remain stable and the normal undo/redo history is used. A model boundary bug was also corrected: `newIndex == pageCount` had been accepted and passed to `List.insert`, although valid final indices end at `pageCount - 1`.
+
+On the offline ARM64/API 37 16 KB emulator using the split release APK:
+
+- Exact position 200 → 1 generated a valid 200-page output; PDFium preview page 1 showed selectable `UNIQUE_PAGE_200`.
+- After undo, exact position 1 → 200 generated another 200-page output; preview page 1 showed `UNIQUE_PAGE_2`. The saved output preview was advanced to page 200 and showed selectable `UNIQUE_PAGE_1`.
+- A 10-page base plus a second 10-page source generated a 20-page output in the release app. The first page text remained selectable.
+- Automated tests verify page identity/data through both boundary moves, reject `newIndex == pageCount`, negative indices and invalid source indices, exercise middle moves, insertion/removal ordering, and preserve the undo/redo sequence.
+
+These tests establish the exact-position fallback and output order. They do **not** establish that long-distance drag autoscroll is reliable. The previously recorded drag still placed original page 200 at page 186. The long-drag gesture did not reach its requested target; available evidence is consistent with incomplete autoscroll/drop-target interaction, but does not conclusively distinguish gesture timing from a remaining UI callback issue. No claim that the drag issue is fixed is made. A short 10-page first-to-seventh drag remains the only successful drag export.
+
+No new controlled 10/50/100/200-page timing, thumbnail-completion, memory-peak, jank, or temporary-storage high-water measurements were taken in Phase 4H. The existing Phase 4G point samples above are retained as historical observations and are not presented as new measurements.

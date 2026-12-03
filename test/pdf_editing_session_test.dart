@@ -65,14 +65,88 @@ void main() {
   test('200-page reorder sequence remains undoable and redoable', () {
     final input = source('large', 200);
     final session = PdfEditingSession(sources: [input], pages: input.pages);
-    session.movePage(0, 199);
-    expect(session.pages.first.id, 'large:1');
-    expect(session.pages.last.id, 'large:0');
     session.movePage(199, 0);
+    expect(session.pages.first.id, 'large:199');
+    expect(session.pages.last.id, 'large:198');
+    session.movePage(0, 199);
     expect(session.pages.first.id, 'large:0');
+    expect(session.pages.last.id, 'large:199');
     session.undo();
-    expect(session.pages.first.id, 'large:1');
+    expect(session.pages.first.id, 'large:199');
+    expect(session.pages.last.id, 'large:198');
     session.redo();
     expect(session.pages.first.id, 'large:0');
+    expect(session.pages.last.id, 'large:199');
+  });
+
+  test('move page supports exact beginning and ending positions', () {
+    final input = source('large', 200);
+    final session = PdfEditingSession(sources: [input], pages: input.pages);
+
+    session.movePage(199, 0); // Position 200 -> position 1.
+    expect(session.pages.first.id, 'large:199');
+    session.movePage(0, 199); // Position 1 -> position 200.
+    expect(session.pages.last.id, 'large:199');
+  });
+
+  test('move rejects an index outside the last valid page position', () {
+    final input = source('a', 3);
+    final session = PdfEditingSession(sources: [input], pages: input.pages);
+    final originalIds = session.pages.map((page) => page.id).toList();
+
+    session.movePage(0, 3);
+    session.movePage(0, -1);
+    session.movePage(3, 0);
+
+    expect(session.pages.map((page) => page.id), originalIds);
+    expect(session.canUndo, isFalse);
+  });
+
+  test('middle moves preserve stable page data and undo across edits', () {
+    final base = source('a', 6);
+    final appendix = source('b', 2);
+    final session = PdfEditingSession(sources: [
+      base,
+      appendix
+    ], pages: [
+      ...base.pages,
+    ]);
+    session.insertPages(3, appendix.pages);
+    session.setSelected('b:0', true);
+    session.movePage(3, 1);
+    session.movePage(6, 2);
+
+    expect(session.pages.map((page) => page.id), [
+      'a:0',
+      'b:0',
+      'a:4',
+      'a:1',
+      'a:2',
+      'b:1',
+      'a:3',
+      'a:5',
+    ]);
+    expect(session.pages[1].isSelected, isTrue);
+    expect(session.pages[1].width, appendix.pages.first.width);
+    expect(session.pages[1].sourcePath, appendix.path);
+
+    session.undo();
+    expect(session.pages[1].id, 'b:0');
+    expect(session.pages[2].id, 'a:1');
+    session.undo();
+    expect(session.pages[3].id, 'b:0');
+    session.redo();
+    session.redo();
+    expect(session.pages[1].id, 'b:0');
+    expect(session.pages[2].id, 'a:4');
+
+    session.setSelected('b:0', false);
+    session.setSelected('a:2', true);
+    session.removeSelected();
+    expect(session.pages.length, 7);
+    expect(session.pages.map((page) => page.currentPosition),
+        List.generate(7, (index) => index));
+    session.movePage(6, 0);
+    expect(session.pages.first.id, 'a:5');
   });
 }

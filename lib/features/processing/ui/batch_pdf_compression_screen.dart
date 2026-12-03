@@ -12,7 +12,11 @@ import '../services/output_file_service.dart';
 import '../services/pdf_optimization_service.dart';
 
 class BatchPdfCompressionScreen extends StatefulWidget {
-  const BatchPdfCompressionScreen({super.key});
+  const BatchPdfCompressionScreen({super.key, this.processor});
+
+  /// Optional processing seam for deterministic acceptance runs. The normal
+  /// application always uses the existing offline optimization service.
+  final BatchCompressionProcessor? processor;
 
   @override
   State<BatchPdfCompressionScreen> createState() =>
@@ -25,7 +29,7 @@ class _BatchPdfCompressionScreenState extends State<BatchPdfCompressionScreen> {
   final _outputs = OutputFileService();
   final _items = <BatchCompressionEntry>[];
   int _activeDocument = 0;
-  late final _runner = BatchCompressionRunner(
+  late final _runner = BatchCompressionRunner(widget.processor ??
       (input, preset, {required cancellation}) => _service.compress(input,
           preset: preset,
           cancellation: cancellation,

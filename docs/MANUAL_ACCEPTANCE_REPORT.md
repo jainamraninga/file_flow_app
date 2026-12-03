@@ -41,3 +41,20 @@ A 34,195,262-byte image-heavy copy was then added alongside the two successful b
 A valid transient processing failure followed by a successful retry was **not** verified on Android. The picker did not expose the staged malformed file for the planned reproduction. Automated runner tests verify that retry targets failed entries and does not mutate completed entries, but cannot stand in for device acceptance. The 200-page drag attempt resulted in original page 200 at output page 186 rather than first; see the stress report. Last-to-first and multiple middle moves therefore remain unaccepted. The benchmark corpus, PDFium input/output visual comparison, batch retry on-device, and release APK offline workflow remain open.
 
 The final split ARM64 release APK (build number 2003) was installed on the same emulator with Wi-Fi and mobile data disabled. The app launched, opened the Batch PDF compression screen, selected the staged 10-page local PDF, and completed compression offline. UI showed 1 complete / 0 failed and a 5.4 KB result from the 8.9 KB input (89 ms displayed). This is a release smoke test, not full release acceptance; no save/share or history route was repeated in that smoke test.
+
+## Phase 4H Android acceptance (2026-12-03)
+
+Device: `emulator-5554`, ARM64/API 37 with 16 KB memory pages. Wi-Fi and mobile data were both disabled. The final split ARM64 release APK (build number 4010) installed and launched.
+
+| Flow | Result | Evidence |
+|---|---|---|
+| Exact move 200 → 1 | Pass | Organizer exported 200 pages; PDFium preview page 1 showed selectable `UNIQUE_PAGE_200`. |
+| Exact move 1 → 200 | Pass | After undoing the prior move, organizer exported 200 pages; preview page 1 showed `UNIQUE_PAGE_2`; saved output page 200 showed `UNIQUE_PAGE_1`. |
+| Insert Pages, release | Pass | Inserted a local 10-page PDF into a 10-page base; output preview reported 20 pages and showed selectable text. |
+| Batch retry, debug-only injected transient error | Pass | First run: 1 completed, 1 failed with retry-safe message. Retry: 2 completed, 0 failed. Logs showed the prior success was not processed again. Output folder contained one output per input; History contained two completed entries. Android SAF Save All confirmed “Saved 2 of 2 PDFs.” |
+| Offline release compression | Pass | A local 34.20 MB input completed in 947 ms; no network bytes were observed. This short single-file workload finished before a release cancellation tap could be made. |
+| Source preservation | Pass | SHA-256 was recorded before/after for the insert source and 34.2 MB batch source; both matched (hashes in `PHASE_4_READINESS.md`). |
+| Long-distance drag 200 → 1 | Not accepted | Earlier drag output placed original page 200 at page 186. Exact-position action is a separate verified fallback. |
+| Release cancellation | Not verified | The 34.2 MB compression finished too quickly for a cancellation tap. Prior debug cancellation evidence and automated cooperative cancellation tests remain the available evidence. |
+
+The transient failure injector is `tool/phase4h_retry_app.dart`, a separate development target. Production UI and normal compression behavior do not inject failures. Repeated middle moves and device undo/redo after multiple moves remain unverified.

@@ -168,7 +168,7 @@ class PdfEditingSession extends ChangeNotifier {
     if (oldIndex < 0 ||
         oldIndex >= _pages.length ||
         newIndex < 0 ||
-        newIndex > _pages.length) {
+        newIndex >= _pages.length) {
       return;
     }
     final updated = List<PdfPageInstance>.of(_pages);

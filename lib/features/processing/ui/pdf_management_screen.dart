@@ -184,6 +184,59 @@ class _PdfManagementScreenState extends State<PdfManagementScreen> {
     session.removeSelected();
   }
 
+  Future<void> _movePageDialog(
+      PdfEditingSession session, PdfPageInstance page) async {
+    final sourceIndex = session.pages.indexWhere((item) => item.id == page.id);
+    if (sourceIndex < 0) return;
+    var positionText = '${sourceIndex + 1}';
+    String? error;
+    final destination = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) {
+        void submit() {
+          final target = int.tryParse(positionText.trim());
+          if (target == null || target < 1 || target > session.pages.length) {
+            refresh(() => error =
+                'Enter a page number from 1 to ${session.pages.length}.');
+            return;
+          }
+          Navigator.pop(dialogContext, target - 1);
+        }
+
+        return AlertDialog(
+          title: Text('Move page ${session.pages.indexOf(page) + 1}'),
+          content: TextFormField(
+            initialValue: positionText,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Move to page',
+              helperText: 'Enter a position from 1 to ${session.pages.length}.',
+              errorText: error,
+            ),
+            onChanged: (value) => refresh(() {
+              positionText = value;
+              error = null;
+            }),
+            onFieldSubmitted: (_) => submit(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(onPressed: submit, child: const Text('Move')),
+          ],
+        );
+      }),
+    );
+    if (destination == null || !mounted) return;
+    final currentIndex = session.pages.indexWhere((item) => item.id == page.id);
+    if (currentIndex < 0 || destination >= session.pages.length) return;
+    session.movePage(currentIndex, destination);
+    setState(() {});
+  }
+
   @override
   void dispose() {
     _session?.dispose();
@@ -360,43 +413,60 @@ class _PdfManagementScreenState extends State<PdfManagementScreen> {
 
   Widget _organizer(PdfEditingSession session) => AnimatedBuilder(
         animation: session,
-        builder: (context, _) => ReorderableListView.builder(
-          itemCount: session.pages.length,
-          buildDefaultDragHandles: false,
-          onReorderItem: (oldIndex, newIndex) =>
-              setState(() => session.movePage(oldIndex, newIndex)),
-          itemBuilder: (context, index) {
-            final page = session.pages[index];
-            return ListTile(
-              key: ValueKey(page.id),
-              leading: FutureBuilder<Uint8List>(
-                future: _service.thumbnail(page),
-                builder: (context, snapshot) => SizedBox(
-                    width: 54,
-                    height: 70,
-                    child: snapshot.hasData
-                        ? Image.memory(snapshot.data!, fit: BoxFit.contain)
-                        : const Center(
-                            child: Icon(Icons.picture_as_pdf_outlined))),
-              ),
-              title: Text('Page ${index + 1}'),
-              subtitle: Text(
-                  '${page.width.round()} × ${page.height.round()} pt • ${page.rotation}°'),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                Checkbox(
-                    value: page.isSelected,
-                    onChanged: (_) => session.toggleSelected(page.id)),
-                ReorderableDragStartListener(
-                  index: index,
-                  child: const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Icon(Icons.drag_handle),
+        builder: (context, _) => CustomScrollView(
+          slivers: [
+            SliverReorderableList(
+              itemCount: session.pages.length,
+              autoScrollerVelocityScalar: 80,
+              findChildIndexCallback: (key) {
+                final childKey = key is GlobalObjectKey ? key.value : key;
+                if (childKey is! ValueKey<String>) return null;
+                final pageId = childKey.value;
+                final index =
+                    session.pages.indexWhere((page) => page.id == pageId);
+                return index < 0 ? null : index;
+              },
+              onReorderItem: (oldIndex, newIndex) =>
+                  setState(() => session.movePage(oldIndex, newIndex)),
+              itemBuilder: (context, index) {
+                final page = session.pages[index];
+                return ListTile(
+                  key: ValueKey(page.id),
+                  leading: FutureBuilder<Uint8List>(
+                    future: _service.thumbnail(page),
+                    builder: (context, snapshot) => SizedBox(
+                        width: 54,
+                        height: 70,
+                        child: snapshot.hasData
+                            ? Image.memory(snapshot.data!, fit: BoxFit.contain)
+                            : const Center(
+                                child: Icon(Icons.picture_as_pdf_outlined))),
                   ),
-                ),
-              ]),
-              onTap: () => session.toggleSelected(page.id),
-            );
-          },
+                  title: Text('Page ${index + 1}'),
+                  subtitle: Text(
+                      '${page.width.round()} × ${page.height.round()} pt • ${page.rotation}°'),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Checkbox(
+                        value: page.isSelected,
+                        onChanged: (_) => session.toggleSelected(page.id)),
+                    IconButton(
+                      tooltip: 'Move page to position',
+                      onPressed: () => _movePageDialog(session, page),
+                      icon: const Icon(Icons.drive_file_move_outlined),
+                    ),
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.drag_handle),
+                      ),
+                    ),
+                  ]),
+                  onTap: () => session.toggleSelected(page.id),
+                );
+              },
+            ),
+          ],
         ),
       );
 }

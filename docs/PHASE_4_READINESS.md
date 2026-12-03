@@ -85,3 +85,28 @@ A development-only JSON benchmark harness is added, but the requested representa
 - ARM64 release APK installed and launched offline on the 16 KB emulator. It completed one local 10-page batch compression (8.9 KB to 5.4 KB as shown, 89 ms UI duration). This is a smoke check only.
 
 The recommendation remains **RELEASE ON HOLD**, because release smoke does not close Android valid retry or organizer interaction gaps, and no representative benchmark corpus/visual quality matrix was run. Exact release limitations are enumerated above and in the manual acceptance report.
+
+## Phase 4H final targeted acceptance (2026-12-03)
+
+Phase 4H evidence supersedes earlier pending items only where stated below. It does not change the deferred qpdf decision or start Phase 5.
+
+- The exact-position organizer action reuses `PdfEditingSession.movePage`, validates `1..pageCount`, and uses the existing undo/redo stack. A runtime boundary defect was fixed: the session had accepted `newIndex == pageCount`, an invalid insertion index. The organizer now uses a lazy `SliverReorderableList` with a stable-key index callback and faster autoscrolling. Flutter's inherited-widget assertion reproduced in earlier dialog iterations; it did not reproduce with the final `TextFormField` implementation.
+- On the ARM64 API 37 / 16 KB emulator, exact moves produced valid output for both endpoints. Moving page 200 to position 1 yielded a 200-page PDF whose first preview page showed selectable `UNIQUE_PAGE_200`. After undo, moving page 1 to position 200 yielded a 200-page PDF whose first page was `UNIQUE_PAGE_2`; the saved output preview reached page 200 and showed selectable `UNIQUE_PAGE_1`. Source dimensions are mixed and remained in the output. Multiple middle moves, multi-edit device undo/redo, and successful 200-page long-distance drag are still pending. The prior drag placed source page 200 at page 186. That outcome is consistent with an incomplete/autoscroll/drop-target gesture; current evidence does not isolate the callback index as the cause, so long-distance drag is not marked fixed.
+- A development-only transient failure injection was used in a dedicated entry point. Offline Android batch retry showed one file complete and another recoverably failed; retry completed only the failed item. The completed file was not rerun, output names were unique, History contained one completed record per file, Save All saved both files, and source inputs remained unchanged. The injected failure is not part of the production app route.
+- A local generated synthetic corpus was run through the existing benchmark harness: 59 compression runs, all output validations passed, and sampled host-process RSS peaked at 578,682,880 B. PDFium rendered comparison samples. The corpus is synthetic and some image/scan textures are procedural, so these results are functional/load measurements, not representative customer-photo or real scanned-document quality evidence. See `COMPRESSION_BENCHMARKS.md` for exact outcomes, sample limits, and limitations.
+- Flutter formatting check, analysis, parallel tests (49), serial tests (49), debug APK build, and split release builds passed. ARM64 release APK installed and launched offline on the 16 KB emulator. Release Insert Pages produced a 20-page PDF from two 10-page inputs; preview showed selectable text. Release batch compression completed a local 34.2 MB fixture in 947 ms. The prepared item finished before a release cancellation tap could be made; cancellation is covered by the prior offline debug workflow and deterministic tests, not by this release smoke check.
+- Source SHA-256 values before/after checks: `organizer_10p.pdf` `274a67d89ce4727f3bb2b71d8816b302c37f871dfd19dcaf1e3ddc267d62b93c`; 34 MB batch input `large_workload_copy_33mb.pdf` `7fb2bc59ef79c0edcc7151dd748c27f2ccc985fde0201a089445b364c5fc8580`. The files remained unchanged.
+- Historical timing anomaly remains: **Unreproduced historical timing anomaly; root cause unknown.**
+
+**Final recommendation: RELEASE ON HOLD.** Automated and targeted Android checks passed, but the acceptance brief requires reliable long-distance drag as a separate behavior; it remains unproven and the previous 200-page drag missed its target. Compression figures also require real-world representative photo and scanned PDFs before making visual-quality claims. qpdf and Repair PDF remain deferred, `main` and the qpdf experiment remain unchanged, and Phase 5 has not started.
+
+### Phase 4H APK byte sizes
+
+| Artifact | Exact bytes |
+|---|---:|
+| Debug universal APK | 276,522,057 |
+| Release ARMv7 | 45,630,038 |
+| Release ARM64 | 54,315,212 |
+| Release x86_64 | 59,902,055 |
+
+The release APKs include only the existing production dependencies; no qpdf binaries or dependency were added.

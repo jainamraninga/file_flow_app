@@ -5,11 +5,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:image/image.dart' as image;
 import 'package:fileflow/features/processing/models/pdf_optimization_config.dart';
 import 'package:fileflow/features/processing/models/processing_models.dart';
 import 'package:fileflow/features/processing/services/output_file_service.dart';
 import 'package:fileflow/features/processing/services/pdf_optimization_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:pdfrx/pdfrx.dart' as pdfrx;
 
 class _BenchmarkOutputs extends OutputFileService {
   _BenchmarkOutputs(this.root);
@@ -21,6 +24,78 @@ class _BenchmarkOutputs extends OutputFileService {
     final file = File('${root.path}/${_sequence++}-$name.$extension');
     if (await file.exists()) await file.delete();
     return file;
+  }
+}
+
+Future<List<Map<String, Object?>>> _renderPdfiumSamples(
+  File input,
+  File output,
+  String fixtureId,
+  Directory renderRoot,
+) async {
+  final before = await pdfrx.PdfDocument.openFile(input.path);
+  final after = await pdfrx.PdfDocument.openFile(output.path);
+  try {
+    final pageCount = before.pages.length;
+    final indices = <int>{0, pageCount ~/ 2, pageCount - 1}.toList()..sort();
+    final comparisons = <Map<String, Object?>>[];
+    for (final index in indices) {
+      final left = await before.pages[index].render(fullWidth: 480);
+      final right = await after.pages[index].render(fullWidth: 480);
+      if (left == null || right == null) {
+        left?.dispose();
+        right?.dispose();
+        comparisons.add({'page': index + 1, 'rendered': false});
+        continue;
+      }
+      try {
+        final leftImage = image.Image.fromBytes(
+            width: left.width,
+            height: left.height,
+            bytes: left.pixels.buffer,
+            numChannels: 4,
+            order: image.ChannelOrder.bgra);
+        final rightImage = image.Image.fromBytes(
+            width: right.width,
+            height: right.height,
+            bytes: right.pixels.buffer,
+            numChannels: 4,
+            order: image.ChannelOrder.bgra);
+        final stem = '${fixtureId}_page_${index + 1}';
+        final inputPng = File('${renderRoot.path}/${stem}_input.png');
+        final outputPng = File('${renderRoot.path}/${stem}_output.png');
+        await inputPng.writeAsBytes(image.encodePng(leftImage));
+        await outputPng.writeAsBytes(image.encodePng(rightImage));
+        double? mae;
+        if (left.width == right.width && left.height == right.height) {
+          var total = 0;
+          final leftPixels = left.pixels;
+          final rightPixels = right.pixels;
+          for (var offset = 0; offset < leftPixels.length; offset += 4) {
+            total += (leftPixels[offset] - rightPixels[offset]).abs();
+            total += (leftPixels[offset + 1] - rightPixels[offset + 1]).abs();
+            total += (leftPixels[offset + 2] - rightPixels[offset + 2]).abs();
+          }
+          mae = total / (left.width * left.height * 3);
+        }
+        comparisons.add({
+          'page': index + 1,
+          'rendered': true,
+          'width': left.width,
+          'height': left.height,
+          'mean_absolute_rgb_delta_0_255': mae,
+          'input_png': inputPng.path,
+          'output_png': outputPng.path,
+        });
+      } finally {
+        left.dispose();
+        right.dispose();
+      }
+    }
+    return comparisons;
+  } finally {
+    await before.dispose();
+    await after.dispose();
   }
 }
 
@@ -40,6 +115,14 @@ void main() {
     final fixtures = manifest['fixtures'] as List<dynamic>;
     if (fixtures.isEmpty) throw StateError('Benchmark fixture list is empty.');
     final outputRoot = await Directory.systemTemp.createTemp('fileflow-bench-');
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    final binaryMessenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    binaryMessenger.setMockMethodCallHandler(
+        pathProvider, (call) async => outputRoot.path);
+    final renderRoot = Directory('$resultPath.renders');
+    await renderRoot.create(recursive: true);
+    await pdfrx.pdfrxFlutterInitialize();
     final service =
         PdfOptimizationService(outputFiles: _BenchmarkOutputs(outputRoot));
     final rows = <Map<String, Object?>>[];
@@ -143,6 +226,14 @@ void main() {
                         (index) =>
                             before.pageText[index] == output.pageText[index])
                     .every((matches) => matches);
+            final renderComparisons = repeat == 1
+                ? await _renderPdfiumSamples(
+                    inputFile,
+                    outputFile,
+                    fixture['id'] as String,
+                    renderRoot,
+                  )
+                : const <Map<String, Object?>>[];
             rows.add({
               'fixture_id': fixture['id'],
               'content_type': fixture['content_type'],
@@ -161,6 +252,11 @@ void main() {
               'page_count_after': output.info.pageCount,
               'dimensions_rotation_preserved': dimensionsMatch,
               'selectable_text_preserved': textPreserved,
+              'annotations_before': before.annotations,
+              'annotations_after': output.annotations,
+              'form_fields_before': before.formFields,
+              'form_fields_after': output.formFields,
+              'pdfium_render_comparisons': renderComparisons,
               'output_valid': error == null,
               'error': null,
             });
@@ -182,12 +278,15 @@ void main() {
         'sampling_interval_ms': 20,
         'memory_note':
             'Process RSS samples are periodic and may miss short-lived peaks.',
+        'visual_note':
+            'PDFium first/middle/last page samples are saved under ${renderRoot.path}. Pixel MAE is descriptive because lossy presets legitimately alter raster pixels.',
         'records': rows,
       }));
       expect(rows, isNotEmpty);
     } finally {
       await service.dispose();
+      binaryMessenger.setMockMethodCallHandler(pathProvider, null);
       await outputRoot.delete(recursive: true);
     }
-  });
+  }, timeout: const Timeout(Duration(hours: 2)));
 }

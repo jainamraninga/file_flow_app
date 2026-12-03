@@ -74,3 +74,51 @@ The manifest is intentionally caller-supplied: no representative, legally usable
 On the offline ARM64 API 37/16 KB emulator, a 34,195,262-byte image-heavy copy was added to a batch that already contained two completed outputs. The user cancellation was issued while logs showed the item entering `native_compression`; the native stage returned after 59 ms and there was no output-validation stage or published compressed output. The existing outputs remained complete, the item showed Cancelled, the pending job did not start, the app stayed responsive, and the selected source copy remained byte-for-byte 34,195,262 bytes. This proves cancellation was accepted around the native stage and the operation did not publish an output. It does not prove that Rust was interrupted mid-kernel; the call may have completed near the cancellation request. Separate deterministic service tests cancel after native callback registration and after output validation, asserting original preservation and output cleanup.
 
 The 524,477 ms historical timing remains retained. It was not reproduced in this pass: **Unreproduced historical timing anomaly; root cause unknown.**
+
+## Phase 4H generated-corpus results (2026-12-03)
+
+The existing harness was run against 8 deterministic, legally generated local fixtures outside Git. It produced 59 successful runs; there were no processing errors, invalid outputs, page-count changes, page dimension/rotation changes, or selectable-text mismatches. Times below are medians of the executed repeats, in milliseconds. Input and output byte counts are exact. The harness samples the **host macOS test process**, not Android memory, every 20 ms; short-lived peaks may be missed.
+
+The implementation's actual preset names are Lossless, High quality, Recommended, and Extreme. The prompt's “Fast” and “Maximum” labels do not exist in this application; the measured High quality and Extreme presets are reported by their actual UI names, with no inferred equivalence.
+
+| Fixture | Exact input bytes | Preset | Output bytes | Reduction | Median time | Sampled peak host RSS |
+|---|---:|---|---:|---:|---:|---:|
+| Text-heavy (fixture ID `text_forms_1mb`; no forms) | 74,332 | Lossless | 18,634 | 74.93% | 53 | 268,484,608 B |
+| same | 74,332 | High quality | 18,634 | 74.93% | 69 | 240,451,584 B |
+| same | 74,332 | Recommended | 18,634 | 74.93% | 60 | 241,221,632 B |
+| same | 74,332 | Extreme | 18,634 | 74.93% | 58 | 256,229,376 B |
+| Vector-heavy | 9,826,299 | Lossless | 3,487,085 | 64.51% | 3,660 | 294,944,768 B |
+| same | 9,826,299 | High quality | 3,487,085 | 64.51% | 3,319 | 288,243,712 B |
+| same | 9,826,299 | Recommended | 3,487,085 | 64.51% | 3,383 | 299,614,208 B |
+| same | 9,826,299 | Extreme | 3,487,085 | 64.51% | 3,278 | 301,236,224 B |
+| Image-heavy procedural texture | 1,162,900 | Lossless | 1,161,993 | 0.08% | 17 | 303,955,968 B |
+| same | 1,162,900 | High quality | 1,161,993 | 0.08% | 22 | 306,495,488 B |
+| same | 1,162,900 | Recommended | 1,161,993 | 0.08% | 15 | 303,808,512 B |
+| same | 1,162,900 | Extreme | 123,832 | 89.35% | 43 | 315,326,464 B |
+| Mixed content | 11,406,205 | Lossless | 11,404,627 | 0.01% | 113 | 349,896,704 B |
+| same | 11,406,205 | High quality | 11,404,627 | 0.01% | 124 | 346,439,680 B |
+| same | 11,406,205 | Recommended | 7,321,846 | 35.81% | 206 | 354,484,224 B |
+| same | 11,406,205 | Extreme | 441,327 | 96.13% | 269 | 345,980,928 B |
+| Photo-like procedural texture | 27,371,739 | Lossless | 27,369,004 | 0.01% | 248 | 344,571,904 B |
+| same | 27,371,739 | High quality | 27,369,004 | 0.01% | 263 | 379,486,208 B |
+| same | 27,371,739 | Recommended | 15,123,057 | 44.75% | 499 | 378,372,096 B |
+| same | 27,371,739 | Extreme | 948,882 | 96.53% | 2,656 | 364,134,400 B |
+| Procedural scanned-page texture, 262 pages | 52,692,023 | Recommended | 32,236,065 | 38.82% | 3,617 | 352,337,920 B |
+| same | 52,692,023 | Extreme | 5,441,517 | 89.67% | 36,872 | 391,839,744 B |
+| Already-compressed procedural image-heavy PDF | 104,953,122 | Recommended | 58,205,849 | 44.54% | 1,660 | 408,453,120 B |
+| same | 104,953,122 | Extreme | 2,975,126 | 97.17% | 2,589 | 578,682,880 B |
+| Forms and annotations, 32 of each | 20,596 | Lossless | 13,995 | 32.05% | 13 | 253,526,016 B |
+| same | 20,596 | High quality | 13,995 | 32.05% | 12 | 231,882,752 B |
+| same | 20,596 | Recommended | 13,995 | 32.05% | 12 | 235,225,088 B |
+
+The four small/mid fixtures (text, vector, 1.16 MB image, mixed) were run three times per preset. The 27.4 MB fixture ran once with all four presets; the 52.7 MB and 105 MB workloads ran once each with Recommended and Extreme only. Forms/annotations ran once with Lossless, High quality and Recommended. The 74,332-byte text fixture does not meet the nominal 1 MB tier. Thus, the generated corpus covers inputs near the requested 10/25/50/100 MB tiers, but not every requested content type/preset/size combination.
+
+### Integrity, forms and visual checks
+
+PDFium rendered before/after sample pages. Text- and vector-heavy pages had 0.0 RGB mean absolute difference. Procedural image-heavy lossy examples differed: the 1.16 MB Extreme fixture had page-1 MAE 13.01/255; the 27.4 MB image fixture samples ranged from 7.59 to 12.96 for rendered lossy pages; the 105 MB Extreme fixture was about 12.96. These numbers describe the generated raster patterns only. The image input visually consists of colorful random texture, not a natural photo; the “scanned” 262-page fixture uses repeated dash patterns and is not a real scanned document. No customer-photo or real scan visual-quality conclusion follows from these comparisons. Lossless/high-quality visual samples were unchanged in the rendered pages checked; recommended varies by fixture (0 to 7.23/255 in sampled pages).
+
+The forms fixture began and ended with 32 annotations and 32 form fields for the three tested presets. This is a structural count check, not a full form interaction, annotation appearance, link, signature, or bookmark preservation audit. Page counts, page dimensions, rotations, selectable page text, and PDFium open/render validity passed for every benchmark record.
+
+The highest 20 ms sampled host RSS was 578,682,880 B (about 552 MiB) on the 105 MB Extreme run; the corresponding Recommended run sampled 408,453,120 B. These are serialized host-test-process readings with PDFium loaded and cannot be interpreted as Android device memory use or a guaranteed process peak. Small process RSS samples were already above 230 MB, so the absolute level includes harness/runtime overhead.
+
+Generated manifest, JSON and comparison PNGs were kept under `/tmp/fileflow-phase4h/` and are not committed. Reproduce with the generator and harness already in the repository; the current generated manifest used seed 20261203. The 524,477 ms historical timing remains: **Unreproduced historical timing anomaly; root cause unknown.**
