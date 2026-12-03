@@ -10,6 +10,12 @@ Release batch cancellation was observed at the next queued-document boundary: tw
 
 The qpdf experiment remains deferred and isolated; no qpdf plugin, native library, dependency, or Repair PDF production tool is present. Phase 5 remains unstarted.
 
+## Post-merge release status (2026-12-03)
+
+Phase 4 is complete for the bounded approved scope and merged to `main`. Post-merge ARM64 release smoke confirmed text-to-PDF, compression preview/save/history, split, exact-position organizer move with undo/redo, insertion, and two-file batch compression/save. The separate development retry target also passed; retry injection is absent from production. The 100 MB queued-boundary cancellation and full 50-page multi-edit sequence evidence were collected before merge on the same release source and were not rerun post-merge.
+
+These acceptance results do not close the following limits: no drag handle is available beyond 50 pages; native interruption during a Rust call is not guaranteed; no synchronized Android peak-memory profile or requested broad 1/10/25/50/100 MB matrix is available; the real photo/scan quality comparison is a small one-page corpus; forms, annotations and other complex PDF structures are not comprehensively validated; and the 524,477 ms timing remains unreproduced with unknown cause. qpdf and Repair PDF remain deferred. No Phase 5 conversion engine has been added.
+
 - The offline Android proof screen checks each structural operation individually. The user-facing merge picker, preview and save flow also passed; the other operation-specific screen controls have integration coverage but have not each been manually clicked through.
 - Text PDF generation currently uses standard PDF fonts. Their Unicode coverage is limited; some scripts, symbols, and emoji may not render. The UI discloses this before conversion.
 - PDF-to-image output resolution affects memory and file size; very large source PDFs or high DPI settings may require substantial device memory.
