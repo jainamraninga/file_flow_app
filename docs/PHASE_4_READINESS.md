@@ -1,6 +1,6 @@
 # Phase 4 release readiness
 
-**Current Phase 4I decision (2026-12-03): RELEASE READY for the bounded, validated scope below.** This supersedes the earlier HOLD decisions recorded in historical sections. Long-document drag is intentionally disabled above 50 pages; the exact-position organizer action remains available. Cooperative cancellation is documented as a document/task-boundary action; no native mid-call interruption is claimed. Compression quality is reported for a small real-content corpus without a universal guarantee. Phase 4 work remains on the release candidate branch pending approval; main is not changed and Phase 5 has not started.
+**Current Phase 4 status (2026-12-03): COMPLETE for the approved bounded scope; RELEASE READY.** PR #1 was squash-merged to `main` as `9f085b288d162ce0a9c19940ba6bea4131162fad`. Historical HOLD decisions below are retained as historical findings. Long-document drag is intentionally disabled above 50 pages; exact-position movement remains available. Cancellation is cooperative at document/task boundaries; no native mid-call interruption is claimed. Compression quality is reported for a small real-content corpus without a universal guarantee. Broader stress, size-tier, memory, and document-fidelity checks remain unexecuted and are listed below.
 
 Date: 2026-12-02
 Branch under review: `release/phase-4-stable` (based on `54dd606`)
@@ -143,6 +143,39 @@ One LOC photograph and one page from an LOC public-domain scanned book were test
 - `flutter build apk --release --split-per-abi`: passed. ARMv7 45,630,038 B; ARM64 54,315,212 B; x86_64 59,902,055 B.
 - A split ARM64 release build with an incremented version code installed and launched offline after the separate retry-target test. Android package version code was 10013. No qpdf match was found in source/dependency manifests.
 
-The release scope is stable for the supported paths that were exercised, and known limitations are disclosed. This recommendation does not claim that every organizer size, PDF feature, Android device, or compression size tier has been tested. See `KNOWN_LIMITATIONS.md` and `MANUAL_ACCEPTANCE_REPORT.md`. Do not merge to `main` or begin Phase 5 without approval.
+At this pre-merge review, the release scope was considered stable for the supported paths exercised, with limitations disclosed. The later merge and post-merge status are recorded below. This recommendation does not claim that every organizer size, PDF feature, Android device, or compression size tier has been tested. See `KNOWN_LIMITATIONS.md` and `MANUAL_ACCEPTANCE_REPORT.md`.
 
 **Final Phase 4I recommendation: RELEASE READY.**
+
+## Post-merge verification on `main` (2026-12-03)
+
+Production merge: PR #1 squash commit `9f085b288d162ce0a9c19940ba6bea4131162fad`; local `main` matched `origin/main`. The source is the accepted release commit `4d2e24be5c92fac027ae2e95e3ba07d7fcd12934`. The qpdf experiment remained at `b35e6b89f4ed4ef8d0bc3975dee7e12cfbfe2015`.
+
+### Automated validation and packaging
+
+- `flutter pub get`: passed; no lockfile change.
+- `dart format --output=none --set-exit-if-changed .`: passed; 59 files, zero changes.
+- `flutter analyze`: passed with no issues.
+- `flutter test`: passed, all 49 tests.
+- `flutter test --concurrency=1`: passed, all 49 tests.
+- `flutter build apk --debug`: passed; 276,540,701 bytes.
+- `flutter build apk --release --split-per-abi`: passed; ARMv7 45,630,038 bytes, ARM64 54,315,212 bytes, x86_64 59,902,055 bytes.
+- `flutter devices`: found the Android 17/API 37 ARM64 emulator, macOS, and Chrome.
+
+### Post-merge offline emulator smoke checks
+
+The split ARM64 release APK installed and launched on the emulator with Wi-Fi and mobile data disabled. The app's home and Tools screens rendered without a launch crash.
+
+- Text to PDF created a one-page preview with the entered text.
+- Recommended compression processed a local one-page PDF (2.1 KB to 1.2 KB as shown in the app UI), previewed it, saved it through Android's document UI, and showed the record in History. The selected source remained present; this post-merge run did not capture a before/after hash for it.
+- Split PDF accepted a 10-page local input and confirmed creation of 10 output PDFs. The prior Phase 4I numbered fixtures and automated structural tests provide the page-sequence and validity checks; this quick post-merge smoke did not reopen each split output individually.
+- Exact-position organizer movement moved page 1 to position 10 on a numbered 10-page PDF. The exported preview showed `UNIQUE_PAGE_2` on page 1 and `UNIQUE_PAGE_1` on page 10. Undo and redo were activated before export.
+- Insert Pages used the 10-page numbered source and inserted the one-page local source twice. The exported preview reported 12 pages and page 12 showed `BATCH_RETRY_RECOVERY_FIXTURE`. This was a UI smoke, not a repeated 10+50 structural/fidelity case.
+- Batch compression processed two local PDFs sequentially (2.1 KB to 1.2 KB, 24 ms; 8.9 KB to 5.4 KB, 32 ms as displayed). Save All completed both Android destination prompts and confirmed “Saved 2 of 2 PDFs.”
+- The separate development target `tool/phase4h_retry_app.dart` injected one transient failure, then retried successfully (1 failed to 1 complete). It was not included in the production APK. The release APK was reinstalled and relaunched afterward.
+
+The 100 MB queued-boundary cancellation and full numbered multi-edit sequence check were executed on the same `4d2e24b` release source before merge and remain documented in the Phase 4I section above. They were not repeated in this post-merge smoke pass. No post-merge Android memory peak measurement was made.
+
+The only remaining gaps are the explicitly documented bounded-scope limitations: no long-document drag above 50 pages, no native mid-call cancellation, incomplete Android peak-memory and broad large-file benchmarking, a small real photo/scan quality sample, unvalidated forms/annotations and other advanced PDF structures, and the unreproduced historical 524,477 ms timing anomaly. These do not block the approved Phase 4 scope. qpdf and Repair PDF remain deferred.
+
+**Phase 4 is complete for its approved bounded scope. Phase 5 implementation has not started.**

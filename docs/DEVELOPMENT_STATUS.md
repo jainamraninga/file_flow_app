@@ -1,5 +1,11 @@
 # Development status
 
+## Current status (2026-12-03)
+
+Phase 4 is complete for its approved bounded scope and merged to `main` at `9f085b288d162ce0a9c19940ba6bea4131162fad`. Post-merge format, analysis, 49 parallel tests, 49 serial tests, debug APK, and split ARMv7/ARM64/x86_64 release builds passed. Offline ARM64 release smoke covered Text to PDF, compression preview/save/history, a 10-page split, exact-position move with undo/redo, insertion, and two-file batch compression/Save All. A retry fault was injected only in the separate development target. Previous Phase 4I boundary-cancellation and 50-page multi-edit sequence evidence is retained below; cancellation was not repeated in this post-merge pass.
+
+The release limits remain: organizer drag is disabled above 50 pages, cancellation is cooperative, Android peak memory and broad 1–100 MB benchmarks are incomplete, the genuine image-quality corpus is small, advanced PDF structures are not fully validated, and the 524,477 ms timing anomaly remains unreproduced. qpdf and Repair PDF are deferred. Phase 5 implementation has not started; planning is tracked on `feature/phase-5-office-conversions`.
+
 ## Completed
 
 - Flutter Android scaffold, five primary destinations, searchable tool catalogue, Material 3 themes, and persisted theme preference.
@@ -40,7 +46,7 @@ APK output path: `build/app/outputs/flutter-apk/app-debug.apk`.
 
 ## Next
 
-Phase 2 implementation and offline emulator validation are complete. Phase 3 engine operations pass native emulator proof, but remaining user-facing checks and organizer stress sizes are pending. Phase 4 has a tested initial optimization feature set; it is incomplete pending broader fixtures, large-file measurement, and remaining tool implementation/validation. Phase 5 has not started.
+The Phase 5 Office conversion feasibility plan is on `feature/phase-5-office-conversions`. No conversion engine has been installed or integrated; wait for approval before implementation.
 
 ## Phase 4E acceptance (2026-12-01)
 
@@ -64,8 +70,8 @@ Phase 4 remains on hold. Added test-only controlled batch cancellation/retry cov
 
 Final Phase 4G regression: 45 tests passed in serial, the initial parallel run, and three consecutive parallel repeats. Formatting and analysis passed. Debug and split release builds passed; whole-app artifacts are 276,519,293 B debug, 45,613,590 B ARMv7, 54,315,152 B ARM64, and 59,901,991 B x86_64. The ARM64 release app launched offline and completed a single local 10-page compression smoke test. This does not close the remaining manual/benchmark blockers; Phase 4 remains on hold.
 
-## Phase 4I bounded release candidate (2026-12-03)
+## Phase 4I bounded release candidate before merge (2026-12-03)
 
 `release/phase-4-stable` now has a bounded release candidate. Drag reorder is intentionally disabled above 50 pages with exact-position movement offered. Offline ARM64 release checks verified three exact middle moves with undo/redo and complete numbered page sequences, 50+10-page insertion, sequential two-file batch compression, a 100 MB queued-boundary cancellation with unchanged source/no output, Save All and History. Transient retry was exercised only in the separate debug test target; no injector is in production. Compression quality was compared with PDFium on one legally sourced real photo and one scanned book page, all four presets, three repeats each. Full size-tier and forms/annotations matrices remain unexecuted and are documented as unavailable.
 
-Final checks passed: `flutter pub get`, 59-file format check, analyzer, 49 parallel tests, 49 serial tests, debug build, and split release builds. Exact APK sizes and limitations are recorded in `PHASE_4_READINESS.md`. No qpdf integration/dependency is present. Phase 5 is not started; main remains unchanged pending approval.
+The pre-merge release-candidate checks passed: `flutter pub get`, 59-file format check, analyzer, 49 parallel tests, 49 serial tests, debug build, and split release builds. Exact APK sizes and limitations are recorded in `PHASE_4_READINESS.md`. No qpdf integration/dependency is present. This section predates the Phase 4 production merge documented at the top of this file. Phase 5 implementation is not started.

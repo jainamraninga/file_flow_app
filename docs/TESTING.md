@@ -64,3 +64,20 @@ The release ARM64/API 37/16 KB emulator ran with Wi-Fi and mobile data disabled.
 The existing compression harness ran 24 operations: two Library of Congress sourced one-page raster PDFs × four production presets × three repeats. It compared before/after PDFium renders and checked output reopening, page count, dimensions/rotation, extracted-text equivalence, and absence of errors. Inputs and results were outside Git under `/tmp/fileflow-phase4i`. The process RSS samples are from the host macOS test process, not Android memory. The corpus contains no forms or annotations and does not cover large-file size tiers; see `COMPRESSION_BENCHMARKS.md`.
 
 Automated regression additions include a combined insert/remove session undo/redo sequence with exact page identities. Temporary test scripts used to inspect exported Android PDFs were removed after the check.
+
+## Post-merge verification on `main` (2026-12-03)
+
+Verified at squash merge `9f085b288d162ce0a9c19940ba6bea4131162fad` using Flutter 3.50.1 / Dart 3.14.0, Android SDK 37, JDK 17, and the ARM64 Android 17/API 37 emulator.
+
+- `flutter pub get`: passed; dependency lockfile unchanged.
+- `dart format --output=none --set-exit-if-changed .`: passed; 59 files, no changes.
+- `flutter analyze`: passed.
+- `flutter test`: 49 passed.
+- `flutter test --concurrency=1`: 49 passed.
+- `flutter build apk --debug`: passed, 276,540,701 bytes.
+- `flutter build apk --release --split-per-abi`: passed; ARMv7 45,630,038 bytes, ARM64 54,315,212 bytes, x86_64 59,902,055 bytes.
+- `flutter devices`: Android 17 ARM64 emulator, macOS, and Chrome detected.
+- Offline release UI smoke: Text to PDF, recommended compression with preview/save/History, split of a 10-page source, exact-position move 1→10 with Undo/Redo and numbered output preview, Insert Pages (10-page base plus two one-page insertions, 12-page preview), and sequential two-document batch compression with Save All passed.
+- Retry was rechecked using only `tool/phase4h_retry_app.dart`: an injected transient error moved from 1 failed to 1 complete after Retry. The release APK was reinstalled afterward; production contains no failure injector.
+
+The 100 MB boundary-cancellation and exact three-middle-move 50-page sequence tests were run on the same `4d2e24b` source before merge and remain documented in the Phase 4I report; they were not repeated post-merge. Android peak memory, the large-file benchmark matrix, broad forms/annotation preservation, and full organizer stress matrix remain unverified.

@@ -77,3 +77,20 @@ Device: `emulator-5554`, ARM64/API 37, 16 KB page size. Wi-Fi and mobile data se
 | Source preservation | Pass, sampled inputs | The 100 MB cancellation fixture hash matched its host source and remained 104,953,122 B. Numbered organizer PDFs were separately retained; all operations exported new outputs. |
 
 The retry fault injection was not run in the production release binary because it is deliberately a separate development target. No native interruption or cancellation during an active Rust call is claimed. This targeted follow-up did not repeat the other previously accepted Phase 4 workflows.
+
+## Post-merge smoke check on `main` (2026-12-03)
+
+Device: ARM64 emulator, Android 17/API 37. The split release APK was installed and launched with Wi-Fi and mobile data disabled.
+
+| Flow | Post-merge result | Scope of check |
+|---|---|---|
+| Text to PDF | Pass | Entered local text; generated one-page preview showed the same text. |
+| Compression | Pass | Recommended preset on a 2.1 KB one-page PDF; result preview showed 1.2 KB. Saved via Android document UI; History showed the record. No before/after source hash was captured in this rerun. |
+| Split | Pass, smoke | 10-page input produced the app confirmation “Created 10 PDF files.” Outputs were not individually reopened in this rerun. |
+| Exact-position move and history controls | Pass | Moved numbered page 1 to position 10. Export preview showed source page 2 first and source page 1 last. Undo and redo were activated before export. |
+| Insert Pages | Pass, smoke | A 10-page source plus two one-page insertions previewed as 12 pages; the last page showed inserted text. This is not a repeated 10+50 structural comparison. |
+| Batch compression / Save All | Pass | Two local inputs completed sequentially (2.1 KB→1.2 KB and 8.9 KB→5.4 KB, app-displayed 24 ms and 32 ms). Both destination dialogs completed and the app confirmed 2/2 saved. |
+| Retry | Pass, development target only | Isolated retry target injected one transient failure and then completed that entry after Retry. Production was reinstalled afterward. |
+| Cancellation | Not repeated post-merge | The 100 MB queued-boundary release cancellation pass is recorded above for the identical `4d2e24b` release source. This rerun did not repeat it; no native mid-call interruption is claimed. |
+
+Automated post-merge regression, packaging, and exact results are recorded in `PHASE_4_READINESS.md` and `TESTING.md`.
