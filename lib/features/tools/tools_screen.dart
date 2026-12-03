@@ -78,6 +78,8 @@ class _ToolsScreenState extends State<ToolsScreen> {
                       'Flatten PDF' ||
                       'Remove metadata' =>
                         () => context.push('/pdf/optimize'),
+                      'Batch PDF compression' => () =>
+                          context.push('/pdf/batch-compress'),
                       _ => null,
                     })
             ])),

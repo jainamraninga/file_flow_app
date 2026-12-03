@@ -34,7 +34,8 @@ void main() {
                   'Optimize PDF structure',
                   'Analyze PDF',
                   'Flatten PDF',
-                  'Remove metadata'
+                  'Remove metadata',
+                  'Batch PDF compression',
                 }.contains(tool.name))
             .every((tool) => !tool.available),
         isTrue);
@@ -51,5 +52,10 @@ void main() {
           'AI tools',
           'Image tools',
         ]));
+    expect(
+        toolCatalogue
+            .singleWhere((tool) => tool.name == 'Batch PDF compression')
+            .available,
+        isTrue);
   });
 }

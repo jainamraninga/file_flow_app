@@ -3,7 +3,16 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+typedef OutputDirectoryProvider = Future<Directory> Function();
+
 class OutputFileService {
+  OutputFileService({OutputDirectoryProvider? documentsDirectory})
+      : _documentsDirectory = documentsDirectory;
+
+  final OutputDirectoryProvider? _documentsDirectory;
+
+  static final Map<String, int> _directoryReservations = {};
+
   Future<Directory> get workspace async {
     final root = await getTemporaryDirectory();
     final dir = Directory(p.join(root.path, 'fileflow', 'work'));
@@ -12,7 +21,8 @@ class OutputFileService {
   }
 
   Future<File> createOutput(String requestedName, String extension) async {
-    final root = await getApplicationDocumentsDirectory();
+    final root =
+        await (_documentsDirectory ?? getApplicationDocumentsDirectory)();
     final dir = Directory(p.join(root.path, 'FileFlow'));
     await dir.create(recursive: true);
     final sanitized = p
@@ -20,17 +30,23 @@ class OutputFileService {
         .replaceAll(RegExp(r'[^a-zA-Z0-9 _-]'), '_')
         .trim();
     final stem = sanitized.isEmpty ? 'FileFlow document' : sanitized;
-    var candidate = File(p.join(dir.path, '$stem.$extension'));
-    var suffix = 1;
-    while (await candidate.exists()) {
-      candidate = File(p.join(dir.path, '$stem ($suffix).$extension'));
-      suffix++;
+    for (var suffix = 0;; suffix++) {
+      final suffixText = suffix == 0 ? '' : ' ($suffix)';
+      final candidate = File(p.join(dir.path, '$stem$suffixText.$extension'));
+      try {
+        // Reserve the path atomically. The engine opens this empty placeholder
+        // for writing after this method returns; two overlapping operations
+        // can no longer select and truncate the same output name.
+        return await candidate.create(exclusive: true);
+      } on FileSystemException {
+        if (!await candidate.exists()) rethrow;
+      }
     }
-    return candidate;
   }
 
   Future<Directory> createOutputDirectory(String requestedName) async {
-    final root = await getApplicationDocumentsDirectory();
+    final root =
+        await (_documentsDirectory ?? getApplicationDocumentsDirectory)();
     final base = Directory(p.join(root.path, 'FileFlow'));
     await base.create(recursive: true);
     final stem = p
@@ -38,14 +54,22 @@ class OutputFileService {
         .replaceAll(RegExp(r'[^a-zA-Z0-9 _-]'), '_')
         .trim();
     final safeStem = stem.isEmpty ? 'FileFlow output' : stem;
-    var candidate = Directory(p.join(base.path, safeStem));
-    var suffix = 1;
-    while (await candidate.exists()) {
-      candidate = Directory(p.join(base.path, '$safeStem ($suffix)'));
-      suffix++;
+    // Directory.create succeeds when the path already exists, so a plain
+    // check-then-create loop is racy. Reserve a distinct name synchronously
+    // within this app process before the first await in the loop.
+    final reservationKey = p.join(base.path, safeStem);
+    final reservation = _directoryReservations[reservationKey] ?? 0;
+    _directoryReservations[reservationKey] = reservation + 1;
+    for (var suffix = reservation;; suffix++) {
+      final suffixText = suffix == 0 ? '' : ' ($suffix)';
+      final candidate = Directory(p.join(base.path, '$safeStem$suffixText'));
+      if (await candidate.exists()) continue;
+      try {
+        return await candidate.create(recursive: false);
+      } on FileSystemException {
+        if (!await candidate.exists()) rethrow;
+      }
     }
-    await candidate.create();
-    return candidate;
   }
 
   Future<Uri?> export(File file, {required String mimeType}) async {

@@ -41,3 +41,31 @@ APK output path: `build/app/outputs/flutter-apk/app-debug.apk`.
 ## Next
 
 Phase 2 implementation and offline emulator validation are complete. Phase 3 engine operations pass native emulator proof, but remaining user-facing checks and organizer stress sizes are pending. Phase 4 has a tested initial optimization feature set; it is incomplete pending broader fixtures, large-file measurement, and remaining tool implementation/validation. Phase 5 has not started.
+
+## Phase 4E acceptance (2026-12-01)
+
+- Batch PDF compression and atomic output reservation are transferred to `release/phase-4-stable`, based on `54dd606`. The qpdf experiment remains on `experiment/qpdf-android-poc`; no qpdf code or dependency is transferred. Repair PDF is deferred.
+- Offline Android manual checks now include Split (10 pages to two 5-page outputs and History), standalone Rotate (new 10-page PDF with first page rotated 90° and PDFium preview), and batch processing of eight identical 200-page synthetic PDFs. See `MANUAL_ACCEPTANCE_REPORT.md`.
+- Organizer synthetic files measured 10/50/100/200 pages. Initial first-row exposure for 50/100/200 pages was 2.31/2.32/2.34 seconds; 200-page structural output took 2.52 seconds to result screen and displayed 200 pages. These are emulator observations, not device-wide performance guarantees. See `PDF_ORGANIZER_STRESS_TESTS.md`.
+- Acceptance blockers: Insert Pages failed in the UI; drag reorder was not verified; active batch cancellation did not occur before all eight files completed; compression lacks the required class/size/preset matrix and visual quality checks. One same-content batch duration was 524,477 ms and needs controlled reproduction.
+- Phase 4 remains on hold. Phase 5 has not started.
+
+## Phase 4F targeted resolution (2026-12-02)
+
+- Insert Pages root cause was a secondary native `PdfFile` reader being released before the editor's deferred page copy finished. The service now passes an explicitly borrowed `FileSource` and retains it until rewrite completion. The exact offline emulator case (10-page base + 50-page appendix) succeeded in 2.8 s; extracted text and dimensions matched all 60 source pages, and PDFium reopened the 139,898-byte output. An automated 50-page image/text/vector insertion regression also passes without rasterizing pages or copying the source PDF fully into memory.
+- Drag reorder now uses an explicit drag-start listener on the handle. Offline emulator moved original page 1 to output position 7; output page 1 was original page 2 and output page 7 was original page 1. Undo and redo were verified on device. Last-to-first and 200-page drag operations still need device acceptance.
+- Elapsed processing durations use monotonic `Stopwatch`; batch diagnostics now expose stage timings in debug logs. The prior 524,477 ms reading remains unexplained because no controlled three-run Android batch reproduction was completed.
+- One offline release-app repeat of eight identical 200-page inputs completed in 5.61 s (per-file median 687.5 ms, maximum 763 ms; 182.2 KB to 105.9 KB shown). Two 32.61 MB image-heavy runs took 1,079 ms and 1,173 ms with no displayed reduction. Both active-cancellation attempts completed before the tap was verified; neither counts as a cancellation pass. Memory and visual quality were not sampled.
+- Phase 4 remains on hold: active Android batch cancellation and the representative size/content/preset/quality/memory benchmark matrix are still outstanding. The Phase 4F regression suite and debug/release APK builds passed; see `PHASE_4_READINESS.md` for exact results.
+
+## Phase 4G final deterministic acceptance (2026-12-02)
+
+Phase 4 remains on hold. Added test-only controlled batch cancellation/retry coverage, cancellation check after output validation, a development-only JSON benchmark harness, and synthetic numbered organizer fixture generator. Offline Android confirmed batch cancellation around the native stage preserves earlier successes and the source and leaves no published result; native mid-call interruption is not proven. A 200-page last-to-first gesture changed order but moved the last page only to position 186. Android valid retry and the representative benchmark/visual-quality matrix remain unverified. See `PHASE_4_READINESS.md`, `MANUAL_ACCEPTANCE_REPORT.md`, `PDF_ORGANIZER_STRESS_TESTS.md`, and `COMPRESSION_BENCHMARKS.md`.
+
+Final Phase 4G regression: 45 tests passed in serial, the initial parallel run, and three consecutive parallel repeats. Formatting and analysis passed. Debug and split release builds passed; whole-app artifacts are 276,519,293 B debug, 45,613,590 B ARMv7, 54,315,152 B ARM64, and 59,901,991 B x86_64. The ARM64 release app launched offline and completed a single local 10-page compression smoke test. This does not close the remaining manual/benchmark blockers; Phase 4 remains on hold.
+
+## Phase 4I bounded release candidate (2026-12-03)
+
+`release/phase-4-stable` now has a bounded release candidate. Drag reorder is intentionally disabled above 50 pages with exact-position movement offered. Offline ARM64 release checks verified three exact middle moves with undo/redo and complete numbered page sequences, 50+10-page insertion, sequential two-file batch compression, a 100 MB queued-boundary cancellation with unchanged source/no output, Save All and History. Transient retry was exercised only in the separate debug test target; no injector is in production. Compression quality was compared with PDFium on one legally sourced real photo and one scanned book page, all four presets, three repeats each. Full size-tier and forms/annotations matrices remain unexecuted and are documented as unavailable.
+
+Final checks passed: `flutter pub get`, 59-file format check, analyzer, 49 parallel tests, 49 serial tests, debug build, and split release builds. Exact APK sizes and limitations are recorded in `PHASE_4_READINESS.md`. No qpdf integration/dependency is present. Phase 5 is not started; main remains unchanged pending approval.

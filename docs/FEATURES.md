@@ -10,13 +10,14 @@
 - PNG to JPG and JPG to PNG: batch conversion, optional resizing, JPEG quality/background settings, and gallery outputs.
 - Persistent local conversion history with search, operation filter, preview, share, and history-record deletion.
 - Collision-safe private output paths and SAF-based export destinations.
-- PDF organization: merge, split, extract pages, remove pages, rotate pages, visual thumbnail organizer with reorder/duplicate/insert, and session-level undo/redo. These use structural PDF edits and create new files without overwriting inputs.
+- PDF organization: merge, split, extract pages, remove pages, rotate pages, visual thumbnail organizer with reorder/duplicate/insert, and session-level undo/redo. These use structural PDF edits and create new files without overwriting inputs. Drag reordering is available up to 50 pages; for longer documents it is disabled and the exact-position Move to Page control remains available.
 - PDF analysis: PDF version, page count and dimensions, encryption indicator, standard Info metadata, signature indicators, image count, annotation count, and form field count.
 - PDF compression: lossless, high-quality (300 DPI/quality 90), recommended (150 DPI/quality 75), and extreme (96 DPI/quality 45) engine policies. The engine avoids output larger than the source; page count, dimensions, and selectable text are checked. Results display measured input/output sizes, reduction, duration, and a PDFium preview.
+- Batch PDF compression: multiple local PDFs use one shared preset and are processed sequentially through the existing Rust engine. Per-file status, overall progress, cooperative cancellation at task/document boundaries, partial success, retry/resume, per-output history, and saving successful outputs are implemented. Automated service tests and offline ARM64 release workflows pass. Retry after a test-only transient failure was exercised only in a separate development target.
 - PDF structure and embedded-image optimization share the engine's full-save compression path. Image reduction skips unsupported formats and reports outcomes internally; user-facing detailed skipped-image reports are not yet displayed.
 - Remove metadata: standard metadata sanitization, with a new output file and original retained.
 - Flatten forms and annotations: engine-supported structural flattening, with UI warning that content becomes non-editable and signatures may be invalidated.
 
 ## Not implemented
 
-Repair, batch compression, custom compression controls, comprehensive structural validation, advanced document-property analysis, and linearization are not exposed. Office conversion, annotation authoring, signature authoring, PDF security, scanning/OCR, and AI remain unavailable.
+Repair PDF is deferred and is not implemented or exposed. Permanent qpdf integration is deferred; the experiment remains on its separate branch. Custom compression controls, comprehensive structural validation, advanced document-property analysis, and linearization are not exposed. Office conversion, annotation authoring, signature authoring, PDF security, scanning/OCR, and AI remain unavailable.
