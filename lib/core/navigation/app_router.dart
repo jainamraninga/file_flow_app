@@ -17,6 +17,7 @@ import '../../features/processing/ui/pdf_management_screen.dart';
 import '../../features/processing/ui/pdf_result_screen.dart';
 import '../../features/processing/ui/pdf_optimization_screen.dart';
 import '../../features/processing/ui/batch_pdf_compression_screen.dart';
+import '../../features/processing/ui/pdf_annotation_editor_screen.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/home',
@@ -75,6 +76,9 @@ final appRouter = GoRouter(
         GoRoute(
             path: '/pdf/batch-compress',
             builder: (context, state) => const BatchPdfCompressionScreen()),
+        GoRoute(
+            path: '/pdf/annotate',
+            builder: (context, state) => const PdfAnnotationEditorScreen()),
       ],
     ),
   ],

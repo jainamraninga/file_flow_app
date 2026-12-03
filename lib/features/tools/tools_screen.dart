@@ -80,6 +80,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                         () => context.push('/pdf/optimize'),
                       'Batch PDF compression' => () =>
                           context.push('/pdf/batch-compress'),
+                      'Annotate PDF' => () => context.push('/pdf/annotate'),
                       _ => null,
                     })
             ])),

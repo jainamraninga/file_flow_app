@@ -36,6 +36,7 @@ void main() {
                   'Flatten PDF',
                   'Remove metadata',
                   'Batch PDF compression',
+                  'Annotate PDF',
                 }.contains(tool.name))
             .every((tool) => !tool.available),
         isTrue);
@@ -55,6 +56,11 @@ void main() {
     expect(
         toolCatalogue
             .singleWhere((tool) => tool.name == 'Batch PDF compression')
+            .available,
+        isTrue);
+    expect(
+        toolCatalogue
+            .singleWhere((tool) => tool.name == 'Annotate PDF')
             .available,
         isTrue);
   });

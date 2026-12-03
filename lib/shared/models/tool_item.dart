@@ -88,8 +88,9 @@ const toolCatalogue = <ToolItem>[
       Icons.tonality_outlined, 'Optimize PDF'),
   ToolItem('PDF/A', 'Create archival PDF files', Icons.inventory_2_outlined,
       'Optimize PDF'),
-  ToolItem(
-      'Annotate PDF', 'Add notes and markups', Icons.draw_outlined, 'Edit PDF'),
+  ToolItem('Annotate PDF', 'Draw freehand marks on a PDF copy',
+      Icons.draw_outlined, 'Edit PDF',
+      available: true),
   ToolItem('Sign PDF', 'Add a handwritten signature', Icons.draw, 'Edit PDF'),
   ToolItem('Watermark', 'Add a document watermark', Icons.branding_watermark,
       'Edit PDF'),
