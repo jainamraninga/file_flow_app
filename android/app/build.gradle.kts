@@ -33,8 +33,15 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+}
+
+// Phase 5A evaluation only. This branch is not production-ready; the vendor trial
+// watermark and paragraph limit must never ship in a production release.
+dependencies {
+    implementation("com.aspose:aspose-words:25.6:android.via.java")
 }
 
 kotlin {
