@@ -20,6 +20,9 @@ class PdfManagementScreen extends StatefulWidget {
 }
 
 class _PdfManagementScreenState extends State<PdfManagementScreen> {
+  // Exact-position movement remains available for long documents, while
+  // drag autoscroll/drop targeting is only exposed for lists up to 50 pages.
+  static const _maxPagesForDragReorder = 50;
   final _service = PdfPageManagementService();
   final _history = ConversionHistoryRepository();
   final _sources = <PdfSourceDocument>[];
@@ -415,6 +418,16 @@ class _PdfManagementScreenState extends State<PdfManagementScreen> {
         animation: session,
         builder: (context, _) => CustomScrollView(
           slivers: [
+            if (session.pages.length > _maxPagesForDragReorder)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Text(
+                    'Drag reordering is disabled for documents over 50 pages. '
+                    'Use “Move page to position” on a page instead.',
+                  ),
+                ),
+              ),
             SliverReorderableList(
               itemCount: session.pages.length,
               autoScrollerVelocityScalar: 80,
@@ -454,13 +467,14 @@ class _PdfManagementScreenState extends State<PdfManagementScreen> {
                       onPressed: () => _movePageDialog(session, page),
                       icon: const Icon(Icons.drive_file_move_outlined),
                     ),
-                    ReorderableDragStartListener(
-                      index: index,
-                      child: const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: Icon(Icons.drag_handle),
+                    if (session.pages.length <= _maxPagesForDragReorder)
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(Icons.drag_handle),
+                        ),
                       ),
-                    ),
                   ]),
                   onTap: () => session.toggleSelected(page.id),
                 );

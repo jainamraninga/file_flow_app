@@ -65,3 +65,17 @@ On the offline ARM64/API 37 16 KB emulator using the split release APK:
 These tests establish the exact-position fallback and output order. They do **not** establish that long-distance drag autoscroll is reliable. The previously recorded drag still placed original page 200 at page 186. The long-drag gesture did not reach its requested target; available evidence is consistent with incomplete autoscroll/drop-target interaction, but does not conclusively distinguish gesture timing from a remaining UI callback issue. No claim that the drag issue is fixed is made. A short 10-page first-to-seventh drag remains the only successful drag export.
 
 No new controlled 10/50/100/200-page timing, thumbnail-completion, memory-peak, jank, or temporary-storage high-water measurements were taken in Phase 4H. The existing Phase 4G point samples above are retained as historical observations and are not presented as new measurements.
+
+## Phase 4I bounded drag and multi-edit acceptance (2026-12-03)
+
+The organizer now omits drag handles when the loaded document has more than 50 pages and displays: “Drag reordering is disabled for documents over 50 pages. Use ‘Move page to position’ on a page instead.” The exact-position action remains available. This cutoff avoids presenting long-distance drag as reliable; drag remains enabled at 50 pages and below.
+
+On the offline ARM64/API 37 emulator, the release build opened a numbered 100-page PDF. The disclosure appeared above the page list, the per-page exact-position control remained visible, and no drag-handle icon appeared beside pages. A `dumpsys meminfo` point sample while that 100-page screen was open reported PSS 127,349 KB and RSS 249,536 KB. It is one process sample, not a peak or a before/after measurement. No 100-page edit/export was performed in this check.
+
+On a separate numbered 50-page release fixture, exact-position moves were performed in this order: page 20 → 10, page 30 → 35, then the current page 25 → 28. Undo was tapped three times and restored the original mixed A5/A4 page-size pattern; redo was tapped three times. Both the redone result and the all-undone result were exported and saved. A PDFium/Rust-engine read of every exported page marker confirmed:
+
+- Redone page sequence: `1–9, 20, 10–19, 21–24, 26–28, 25, 29, 31–35, 30, 36–50`.
+- All-undone page sequence: exactly `1–50`.
+- Both outputs contained 50 pages, each unique source marker exactly once, with the original mixed dimensions represented in the corresponding marker order.
+
+The full-page sequence check was run with a temporary verification test and its output was retained outside Git. Existing unit tests and a new combined insert/remove undo/redo regression also verify stable page identities. Phase 4I did not repeat the full 10/50/100/200 load/thumbnail/scroll stress matrix, collect frame timing, or measure temporary-storage high-water usage. The prior 200-page drag result (source page 200 landed at 186) remains historical evidence and is why drag is now bounded.

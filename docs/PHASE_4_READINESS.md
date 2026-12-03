@@ -1,10 +1,12 @@
 # Phase 4 release readiness
 
+**Current Phase 4I decision (2026-12-03): RELEASE READY for the bounded, validated scope below.** This supersedes the earlier HOLD decisions recorded in historical sections. Long-document drag is intentionally disabled above 50 pages; the exact-position organizer action remains available. Cooperative cancellation is documented as a document/task-boundary action; no native mid-call interruption is claimed. Compression quality is reported for a small real-content corpus without a universal guarantee. Phase 4 work remains on the release candidate branch pending approval; main is not changed and Phase 5 has not started.
+
 Date: 2026-12-02
 Branch under review: `release/phase-4-stable` (based on `54dd606`)
 Experiment branch: `experiment/qpdf-android-poc` (`b35e6b8`, preserved)
 
-## Recommendation
+## Recommendation at the initial 2026-12-02 review (historical)
 
 **HOLD Phase 4 release.** Targeted Phase 4F work fixed and verified Insert Pages for image-bearing files, and an Android drag reorder now produces the expected exported page sequence with undo/redo. The full automated regression and APK builds pass. Active batch cancellation was still not demonstrated, and the requested representative compression corpus, repeated timings, memory sampling, and image-quality checks remain incomplete.
 
@@ -57,13 +59,13 @@ Exact whole-app APK sizes before Phase 4F: debug 302,028,825 B; ARMv7 45,597,210
 
 Detailed records: `MANUAL_ACCEPTANCE_REPORT.md`, `PDF_ORGANIZER_STRESS_TESTS.md`, `COMPRESSION_BENCHMARKS.md`, and `CONCURRENCY_AND_RESOURCE_MANAGEMENT.md`.
 
-## Blocking acceptance items
+## Blockers at the initial review (historical; superseded where Phase 4I provides current evidence)
 
 1. Exercise active batch cancellation on Android and verify output cleanup, history and app responsiveness; complete a valid retry case.
 2. Complete repeatable benchmarks across text-heavy, vector-heavy, image-heavy, scanned, mixed, already-compressed, and forms/annotations PDFs at the requested 1/10/25/50/100 MB tiers and applicable presets. Record exact bytes, time, memory, integrity, text, dimensions and visual quality.
 3. Verify the remaining required drag patterns, including last-to-first, middle moves and a 200-page Android reorder/output.
 
-Phase 5 has not started. Phase 4 must remain open until these blockers are resolved and approved.
+These were open at that review. The Phase 4I section below records the current bounded release decision and remaining untested limitations.
 
 ## Phase 4G acceptance update (2026-12-02)
 
@@ -110,3 +112,37 @@ Phase 4H evidence supersedes earlier pending items only where stated below. It d
 | Release x86_64 | 59,902,055 |
 
 The release APKs include only the existing production dependencies; no qpdf binaries or dependency were added.
+
+## Phase 4I bounded release-candidate acceptance (2026-12-03)
+
+Branch: `release/phase-4-stable`, starting commit `1785c88902b9ffb70d26b39ccc0c6dc751c69856`. The working-tree change only adds the >50-page drag cutoff/disclosure and a combined insertion/removal undo/redo regression, plus acceptance documentation. No qpdf plugin, native library, build configuration, or dependency is present in the production source tree. `pubspec.yaml` and `pubspec.lock` are unchanged. Repair PDF remains deferred.
+
+### Manual release results
+
+- Offline ARM64/API 37/16 KB emulator: Wi-Fi and mobile data were both disabled; Android reported no default network. The release app installed and launched.
+- On a 100-page numbered document, drag handles were absent, the “Drag reordering is disabled…” message appeared, and exact-position controls remained visible. A single process sample was PSS 127,349 KB / RSS 249,536 KB; this is not a peak.
+- On a 50-page numbered document, exact moves 20→10, 30→35, and current 25→28 were followed by three undos and three redos. The redone output’s 50 markers matched the expected sequence exactly; the undo output matched 1–50 exactly. Each output contained every marker once; mixed A5/A4 dimensions followed the same page order.
+- Release Insert Pages appended a 50-page numbered PDF to a 10-page base. The 60-page preview opened, showed selectable marker text, and the saved output appeared in History.
+- Release batch compression completed a local 50.25 MB file (30.74 MB output, UI 4,835 ms) and a local 8.9 KB file (5.4 KB output, UI 28 ms). Save All confirmed “Saved 2 of 2 PDFs”; both outputs appeared in History.
+- With those two batch items complete, the queued 100.09 MB PDF was cancelled at the next document boundary. It was marked Cancelled before input preparation/native compression; there was no output, and its SHA-256 remained unchanged. This does not establish mid-native-call interruption.
+- Retry after a one-time transient error was exercised in `tool/phase4h_retry_app.dart`, a separate debug development target. It showed 1 complete/1 failed, then 2 complete/0 failed after retry; the previously successful item was not repeated. The production release contains no failure injector.
+- A new automated regression verifies combined insert/remove edits, exact identities, and undo/redo. The 50-page exported-device sequence check used a temporary test that was removed after recording the result.
+
+### Real-content compression corpus
+
+One LOC photograph and one page from an LOC public-domain scanned book were tested with Lossless, High quality, Recommended, and Extreme, three repeats each. All 24 operations reopened successfully, retained page count/dimensions/rotation, and produced PDFium comparison renders. All source page content remained visible in the reviewed renders. Extreme visibly softened fine detail in the photo and achieved a fixture-specific 80.55% byte reduction; this is not a promise or expected result for other PDFs. The scan was an image-only PDF with no selectable text, forms, or annotations. Timings and periodic RSS are from the host macOS test process, not Android. No 1/10/25/50/100 MB size matrix or forms/annotation corpus was run in Phase 4I. See `COMPRESSION_BENCHMARKS.md` for exact bytes, times, RSS samples, PDFium MAE, and provenance.
+
+### Final regression and packaging
+
+- `flutter pub get`: passed; dependency lockfile unchanged.
+- `dart format --output=none --set-exit-if-changed .`: passed; 59 Dart files, zero changes.
+- `flutter analyze`: passed, no issues.
+- `flutter test`: passed, 49 tests.
+- `flutter test --concurrency=1`: passed, 49 tests.
+- `flutter build apk --debug`: passed; 276,540,701 B.
+- `flutter build apk --release --split-per-abi`: passed. ARMv7 45,630,038 B; ARM64 54,315,212 B; x86_64 59,902,055 B.
+- A split ARM64 release build with an incremented version code installed and launched offline after the separate retry-target test. Android package version code was 10013. No qpdf match was found in source/dependency manifests.
+
+The release scope is stable for the supported paths that were exercised, and known limitations are disclosed. This recommendation does not claim that every organizer size, PDF feature, Android device, or compression size tier has been tested. See `KNOWN_LIMITATIONS.md` and `MANUAL_ACCEPTANCE_REPORT.md`. Do not merge to `main` or begin Phase 5 without approval.
+
+**Final Phase 4I recommendation: RELEASE READY.**

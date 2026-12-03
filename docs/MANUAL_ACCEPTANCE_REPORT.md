@@ -1,5 +1,7 @@
 # Manual acceptance report
 
+Phase 4I results at the end of this report supersede earlier pending/manual statuses only for workflows that were repeated there.
+
 Date: 2026-12-02
 Build tested: `release/phase-4-stable` working tree after the Phase 4F targeted fixes; Android ARM64 emulator `emulator-5554`, API 37, 16 KB page size. Wi-Fi and mobile data were disabled.
 
@@ -58,3 +60,20 @@ Device: `emulator-5554`, ARM64/API 37 with 16 KB memory pages. Wi-Fi and mobile 
 | Release cancellation | Not verified | The 34.2 MB compression finished too quickly for a cancellation tap. Prior debug cancellation evidence and automated cooperative cancellation tests remain the available evidence. |
 
 The transient failure injector is `tool/phase4h_retry_app.dart`, a separate development target. Production UI and normal compression behavior do not inject failures. Repeated middle moves and device undo/redo after multiple moves remain unverified.
+
+## Phase 4I offline release acceptance (2026-12-03)
+
+Device: `emulator-5554`, ARM64/API 37, 16 KB page size. Wi-Fi and mobile data settings were both `0`; Android reported no active default network. The release APK was installed from the `release/phase-4-stable` working tree.
+
+| Flow | Result | Evidence |
+|---|---|---|
+| Long-document drag limit | Pass | On 100 pages, release UI displayed the cutoff message and exact-position control. Drag handles were absent. One PSS/RSS point sample was 127,349/249,536 KB; no peak was measured. |
+| Multiple middle-page moves / undo / redo | Pass | On a numbered 50-page fixture: 20→10, 30→35, current 25→28; three undos and three redos. The redone export contained all 50 markers exactly once in the expected order; the undo export was exactly 1–50. Mixed A5/A4 dimensions followed page identity. |
+| Insert Pages | Pass | Inserted a numbered 50-page source into a numbered 10-page base. Release preview reported 60 pages and showed selectable `UNIQUE_PAGE_1`; output was saved and a 60-page History entry appeared. |
+| Release batch compression | Pass | Processed local 50.25 MB and 8.9 KB inputs sequentially using Recommended. Both completed (30.74 MB / 4,835 ms and 5.4 KB / 28 ms as displayed). |
+| Cancellation at a document boundary | Pass, bounded | After two batch outputs completed, a queued 100.09 MB document was cancelled at the next document boundary before input preparation/native compression. It showed Cancelled; no compressed output appeared. The source SHA-256 remained `431fe35c115b6f7c322ed9ae905e76f91275e550d3e7d40a927561387edbca6b`. This is cooperative boundary cancellation, not mid-native-call interruption. |
+| Batch Save All / history | Pass | Android confirmed “Saved 2 of 2 PDFs.” History contained both completed batch records. The inserted document was also saved and its 60-page entry appeared in History. |
+| Retry | Pass in development target only | `tool/phase4h_retry_app.dart` injected a one-time failure for `recoverable_retry.pdf` in a separate debug target. First run showed one complete/one failed; Retry failed completed with two complete/zero failed. The previously completed item stayed complete. The production release APK contains no failure injector. |
+| Source preservation | Pass, sampled inputs | The 100 MB cancellation fixture hash matched its host source and remained 104,953,122 B. Numbered organizer PDFs were separately retained; all operations exported new outputs. |
+
+The retry fault injection was not run in the production release binary because it is deliberately a separate development target. No native interruption or cancellation during an active Rust call is claimed. This targeted follow-up did not repeat the other previously accepted Phase 4 workflows.

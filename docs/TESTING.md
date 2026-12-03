@@ -56,3 +56,11 @@ The deterministic batch cancellation/retry cases are in `test/batch_compression_
 `test/compression_benchmark_harness_test.dart` is opt-in using `FILEFLOW_BENCHMARK_MANIFEST` and `FILEFLOW_BENCHMARK_RESULTS`; the manifest schema and command are documented in `COMPRESSION_BENCHMARKS.md`. Store manifests, fixtures, and result JSON outside Git. The test returns successfully without running when those environment variables are absent. It does not compare rendered visual quality.
 
 `tool/generate_phase4g_fixtures.dart [output-directory]` generates synthetic numbered 10/50/100/200-page mixed text/vector PDFs. Default output is under the system temp directory. These fixtures support organizer acceptance only and are not a representative compression corpus.
+
+## Phase 4I release verification
+
+The release ARM64/API 37/16 KB emulator ran with Wi-Fi and mobile data disabled. Manual checks covered the 100-page drag cutoff, three middle exact-position moves with three undos/redos on a numbered 50-page fixture, export plus complete page-marker verification for both redone and restored sequences, 10+50-page insertion, two-file batch compression, batch Save All and History, and cancellation of a queued 100 MB item at the next document boundary. A separate debug target (`tool/phase4h_retry_app.dart`) exercised one injected transient retry; that injector is excluded from production release. Details are in `MANUAL_ACCEPTANCE_REPORT.md` and `PDF_ORGANIZER_STRESS_TESTS.md`.
+
+The existing compression harness ran 24 operations: two Library of Congress sourced one-page raster PDFs × four production presets × three repeats. It compared before/after PDFium renders and checked output reopening, page count, dimensions/rotation, extracted-text equivalence, and absence of errors. Inputs and results were outside Git under `/tmp/fileflow-phase4i`. The process RSS samples are from the host macOS test process, not Android memory. The corpus contains no forms or annotations and does not cover large-file size tiers; see `COMPRESSION_BENCHMARKS.md`.
+
+Automated regression additions include a combined insert/remove session undo/redo sequence with exact page identities. Temporary test scripts used to inspect exported Android PDFs were removed after the check.

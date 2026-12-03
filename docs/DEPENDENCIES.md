@@ -19,3 +19,7 @@ Core and processing packages declared in `pubspec.yaml`:
 - `cupertino_icons`: icon compatibility with Flutter templates.
 
 Resolved versions are recorded in `pubspec.lock`. Processing is local and does not require an account or network connection.
+
+## Phase 4I release-candidate check (2026-12-03)
+
+`pubspec.yaml` and `pubspec.lock` contain no qpdf or experimental PDF processing dependency. This phase added no package dependency. Production compression remains on the existing `pdf_manipulator` Rust engine. The transient retry injector is a separate development entry point (`tool/phase4h_retry_app.dart`) and is not included by the production app entry point or release APK.

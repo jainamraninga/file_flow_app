@@ -52,6 +52,64 @@ void main() {
     expect(session.pages.any((page) => page.id == 'a:1'), isTrue);
   });
 
+  test('insert and remove edits undo and redo as one combined sequence', () {
+    final base = source('base', 5);
+    final appendix = source('appendix', 2);
+    final session = PdfEditingSession(
+      sources: [base, appendix],
+      pages: base.pages,
+    );
+    session.insertPages(2, appendix.pages);
+    expect(session.pages.map((page) => page.id), [
+      'base:0',
+      'base:1',
+      'appendix:0',
+      'appendix:1',
+      'base:2',
+      'base:3',
+      'base:4',
+    ]);
+
+    session.setSelected('appendix:0', true);
+    session.setSelected('base:3', true);
+    session.removeSelected();
+    final afterRemoval = [
+      'base:0',
+      'base:1',
+      'appendix:1',
+      'base:2',
+      'base:4',
+    ];
+    expect(session.pages.map((page) => page.id), afterRemoval);
+
+    session.undo();
+    expect(session.pages.map((page) => page.id), [
+      'base:0',
+      'base:1',
+      'appendix:0',
+      'appendix:1',
+      'base:2',
+      'base:3',
+      'base:4',
+    ]);
+    session.undo();
+    expect(session.pages.map((page) => page.id),
+        base.pages.map((page) => page.id));
+
+    session.redo();
+    expect(session.pages.map((page) => page.id), [
+      'base:0',
+      'base:1',
+      'appendix:0',
+      'appendix:1',
+      'base:2',
+      'base:3',
+      'base:4',
+    ]);
+    session.redo();
+    expect(session.pages.map((page) => page.id), afterRemoval);
+  });
+
   test('undo and redo stacks clear after a new edit', () {
     final input = source('a', 3);
     final session = PdfEditingSession(sources: [input], pages: input.pages);

@@ -1,5 +1,7 @@
 # Compression benchmarks
 
+Historical sections retain prior synthetic and incomplete runs. The current real-content Phase 4I measurements and their limitations are in the final section; that evidence supersedes earlier “no visual comparison” statements only for the two stated one-page fixtures.
+
 Date: 2026-12-01. All measurements below came from the offline Android ARM64 API 37 emulator, unless noted. Inputs were synthetic functional fixtures, not representative customer documents.
 
 ## Phase 4F timing correction (2026-12-02)
@@ -108,6 +110,38 @@ The implementation's actual preset names are Lossless, High quality, Recommended
 | Already-compressed procedural image-heavy PDF | 104,953,122 | Recommended | 58,205,849 | 44.54% | 1,660 | 408,453,120 B |
 | same | 104,953,122 | Extreme | 2,975,126 | 97.17% | 2,589 | 578,682,880 B |
 | Forms and annotations, 32 of each | 20,596 | Lossless | 13,995 | 32.05% | 13 | 253,526,016 B |
+
+## Phase 4I real-content quality check (2026-12-03)
+
+This small corpus supplements the generated Phase 4H functional fixtures. These are host macOS measurements from the existing `PdfOptimizationService` benchmark harness, not Android performance or memory measurements. Every preset/fixture pair ran three times. The harness reopened each output, checked one-page count, dimensions/rotation, extracted text equality, and generated PDFium input/output renders. Both inputs are one-page raster-image PDFs; therefore extracted text is empty on both sides and the equality check does **not** demonstrate selectable text. The visible scan lettering is part of the bitmap.
+
+### Fixture provenance
+
+- **Photograph:** Carol M. Highsmith, “Spectacular California coast and coastal mountains,” Library of Congress item 2011634296. LOC’s Rights Advisory says “No known restrictions on publication”; the item page also explains that researchers are responsible for assessing restrictions. [LOC item record](https://www.loc.gov/item/2011634296/) · [downloaded LOC JPEG](https://tile.loc.gov/storage-services/service/pnp/highsm/16100/16103v.jpg). The 1024×804 JPEG was embedded as a single-page PDF. Input PDF SHA-256: `19d23635f274c7b339f51ae4554652cb38111757c83bec1d2e1f86a9cb764473`.
+- **Scanned page:** page 12 (printed page 6) of *The new picture reading-book* (Boston, Henry Hoyt, 1872), a Library of Congress book record whose collection rights statement says public domain and free to use and reuse. [LOC item record](https://www.loc.gov/item/ca17002913/) · [downloaded full 330-page scan mirror](https://upload.wikimedia.org/wikipedia/commons/2/21/The_new_picture_reading-book._%28IA_newpicturereadin00unse%29.pdf). The source scan PDF SHA-256 is `4be46de333339a4c78b82663d8277eed3aff5f1c634c5ba200c6127be6957ff6`; the selected page was rendered at 1144×1800 and embedded as one raster page. Input PDF SHA-256: `04368d8915306a3d9559d91367b60c431354e7bf42ff296f92059d8070f41216`.
+
+Derived fixture files, raw source files, manifests, result JSON, and PNGs were stored under `/tmp/fileflow-phase4i`; they are not committed. The photo PDF was 604,423 B and the scanned-page PDF was 655,114 B. This sample is intentionally modest and says nothing about large files, multiple-page scale, annotations, or forms.
+
+### Three-run results
+
+Times are the three individual observed durations in milliseconds; reduction is exact-byte arithmetic rounded to two decimals. Sampled peak is the host benchmark process RSS sampled every 20 ms; it includes Flutter test/PDFium process state, is not memory attributable to a single operation, and may miss short peaks.
+
+| Content | Preset | Input → output bytes | Reduction | Three durations (ms), median | Max sampled host RSS | PDFium RGB MAE (0–255) |
+|---|---|---:|---:|---:|---:|---:|
+| LOC coast photo | Lossless | 604,423 → 604,423 | 0.00% | 25, 16, 13; **16** | 278,724,608 B | 0.000 |
+| LOC coast photo | High quality | 604,423 → 604,423 | 0.00% | 13, 14, 13; **13** | 292,126,720 B | 0.000 |
+| LOC coast photo | Recommended | 604,423 → 604,423 | 0.00% | 12, 15, 12; **12** | 297,762,816 B | 0.000 |
+| LOC coast photo | Extreme | 604,423 → 117,575 | 80.55% | 23, 23, 23; **23** | 306,036,736 B | 5.131 |
+| LOC scanned page 12 | Lossless | 655,114 → 548,864 | 16.22% | 458, 458, 468; **458** | 336,363,520 B | 0.000 |
+| LOC scanned page 12 | High quality | 655,114 → 349,405 | 46.67% | 118, 114, 113; **114** | 287,031,296 B | 0.602 |
+| LOC scanned page 12 | Recommended | 655,114 → 201,875 | 69.18% | 109, 109, 108; **109** | 279,478,272 B | 1.024 |
+| LOC scanned page 12 | Extreme | 655,114 → 139,814 | 78.66% | 107, 108, 108; **108** | 281,133,056 B | 1.919 |
+
+All 24 runs completed successfully. Each output reopened; page count stayed 1; page dimensions and rotation matched; there were no annotations or form fields before or after. Rendered scan page retained the printed heading and all visible text lines with no missing content or layout change in the inspected PDFium render. The photo’s main scene remained present at every preset. Extreme photo output was visibly softer in fine forest/coast textures; its much smaller size came with a perceptible quality tradeoff. The scan remains visually legible in the inspected full-page render, but this single scan page cannot guarantee readability for other scans or smaller text. No preset is promised to reach a given reduction or quality score.
+
+The three lossless/high/recommended photo outputs matched the original PDFium render exactly because this already-JPEG-encoded image was not reduced by those policies. The scan outputs had small but nonzero pixel deltas for lossy presets. MAE is only a descriptive pixel statistic, not a human quality score. PDFium input/output images and machine results live in `/tmp/fileflow-phase4i/results.json` and `/tmp/fileflow-phase4i/results.json.renders` for this run.
+
+Extreme preset policy targets 96 DPI/JPEG quality 45 and can cause substantial image-quality loss. Users should review important outputs before sharing or archiving. No 1/10/25/50/100 MB matrix, Android compression-memory profile, image-heavy forms/annotations sample, or multi-page scan corpus was executed in Phase 4I; those results remain unavailable rather than failed.
 | same | 20,596 | High quality | 13,995 | 32.05% | 12 | 231,882,752 B |
 | same | 20,596 | Recommended | 13,995 | 32.05% | 12 | 235,225,088 B |
 
