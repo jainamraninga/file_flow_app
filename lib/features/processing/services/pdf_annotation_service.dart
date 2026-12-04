@@ -1,13 +1,14 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:pdf_manipulator/io.dart';
 import 'package:pdf_manipulator/pdf_manipulator.dart';
 
 import '../models/pdf_annotation_session.dart';
+import '../models/pdf_editor_error.dart';
 import '../models/processing_models.dart';
 import 'output_file_service.dart';
 
@@ -20,6 +21,60 @@ class PdfAnnotationService {
 
   final OutputFileService _outputFiles;
   final Pdf _pdf;
+
+  /// Rejects inaccessible, empty, malformed and encrypted inputs before the
+  /// PDFium viewer is constructed. This avoids exposing native error traces.
+  Future<void> validateForEditing(DocumentInput input) async {
+    final source = File(input.path);
+    try {
+      if (!await source.exists()) {
+        throw const PdfEditorError(
+          PdfEditorErrorKind.missing,
+          'This file is no longer available. Choose another PDF.',
+        );
+      }
+      final length = await source.length();
+      if (length == 0) {
+        throw const PdfEditorError(
+          PdfEditorErrorKind.malformed,
+          'This file is empty and is not a valid PDF.',
+        );
+      }
+      final handle = await source.open(mode: FileMode.read);
+      late final List<int> headerBytes;
+      try {
+        headerBytes = await handle.read(length < 1024 ? length : 1024);
+      } finally {
+        await handle.close();
+      }
+      if (!String.fromCharCodes(headerBytes).contains('%PDF-')) {
+        throw const PdfEditorError(
+          PdfEditorErrorKind.malformed,
+          'This file is not a valid PDF.',
+        );
+      }
+
+      final info = await _pdf.info(PdfFile(source));
+      if (info.pageCount < 1) {
+        throw const PdfEditorError(
+          PdfEditorErrorKind.malformed,
+          'This PDF has no readable pages.',
+        );
+      }
+      if (info.encryption != null) {
+        throw const PdfEditorError(
+          PdfEditorErrorKind.password,
+          'Password-protected PDFs are not supported for editing. Choose an unencrypted PDF.',
+        );
+      }
+    } catch (error) {
+      if (error is PdfEditorError) rethrow;
+      if (kDebugMode) {
+        debugPrint('PDF editor preflight failed (${error.runtimeType}).');
+      }
+      throw PdfEditorError.from(error);
+    }
+  }
 
   Future<int> signatureCount(DocumentInput input) async {
     final document = await _pdf.open(PdfFile(File(input.path)));
@@ -50,13 +105,17 @@ class PdfAnnotationService {
     try {
       documentInfo = await _pdf.info(PdfFile(source));
     } catch (error) {
-      throw ProcessingFailure(
-          'Could not inspect this PDF. Password-protected, damaged, or unsupported PDFs cannot be edited.',
-          error);
+      if (kDebugMode) {
+        debugPrint(
+            'PDF editor export preflight failed (${error.runtimeType}).');
+      }
+      throw PdfEditorError.from(error);
     }
     if (documentInfo.encryption != null) {
-      throw const ProcessingFailure(
-          'Encrypted PDFs are not supported by drawing export. Remove encryption with an authorized PDF tool and try again.');
+      throw const PdfEditorError(
+        PdfEditorErrorKind.password,
+        'Password-protected PDFs are not supported for editing. Choose an unencrypted PDF.',
+      );
     }
     final output = await _outputFiles.createOutput(
         '${p.basenameWithoutExtension(input.name)} annotated', 'pdf');

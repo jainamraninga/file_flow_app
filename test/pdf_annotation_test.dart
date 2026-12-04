@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:fileflow/features/processing/models/pdf_annotation_session.dart';
+import 'package:fileflow/features/processing/models/pdf_editor_error.dart';
 import 'package:fileflow/features/processing/models/processing_models.dart';
 import 'package:fileflow/features/processing/services/output_file_service.dart';
 import 'package:fileflow/features/processing/services/pdf_annotation_service.dart';
@@ -62,6 +63,56 @@ void main() {
     expect(session.strokes, [first]);
     expect(session.redo(), isTrue);
     expect(session.strokes, [first, second]);
+  });
+
+  test('preflight rejects empty and malformed inputs with friendly errors',
+      () async {
+    final empty = File('${root.path}/empty.pdf')..createSync();
+    final malformed = File('${root.path}/malformed.pdf')
+      ..writeAsStringSync('not a PDF');
+
+    await expectLater(
+      service.validateForEditing(DocumentInput(
+          path: empty.path, name: empty.uri.pathSegments.last, size: 0)),
+      throwsA(isA<PdfEditorError>()
+          .having((error) => error.kind, 'kind', PdfEditorErrorKind.malformed)),
+    );
+    await expectLater(
+      service.validateForEditing(DocumentInput(
+          path: malformed.path,
+          name: malformed.uri.pathSegments.last,
+          size: await malformed.length())),
+      throwsA(isA<PdfEditorError>()
+          .having((error) => error.kind, 'kind', PdfEditorErrorKind.malformed)),
+    );
+  });
+
+  test('preflight rejects encrypted PDFs before viewer or export', () async {
+    final encrypted = File('${root.path}/encrypted.pdf');
+    final writer = Pdf();
+    final sink = await FileSink.open(encrypted);
+    try {
+      await writer.rewrite(
+        PdfFile(source),
+        sink,
+        (_) async {},
+        save: const PdfSave.full(
+          encryption: PdfEncryption.password(
+              ownerPassword: 'owner-secret', userPassword: 'user-secret'),
+        ),
+      );
+      await sink.close();
+    } finally {
+      await writer.dispose();
+    }
+    await expectLater(
+      service.validateForEditing(DocumentInput(
+          path: encrypted.path,
+          name: encrypted.uri.pathSegments.last,
+          size: await encrypted.length())),
+      throwsA(isA<PdfEditorError>()
+          .having((error) => error.kind, 'kind', PdfEditorErrorKind.password)),
+    );
   });
 
   test('stroke style is immutable per stroke and survives session actions', () {

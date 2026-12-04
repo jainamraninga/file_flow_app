@@ -19,6 +19,13 @@
 - A real certificate-backed signed fixture was not available, so the digital-signature warning was not exercised on-device. Signature preservation is not promised.
 - Follow-up 180°/270° drawing/export/PDFium preview and Android share-sheet checks passed for the noted local fixture; this is narrow manual evidence, not broad device or document coverage. Exact results are in `PHASE_6C_IMPLEMENTATION.md`.
 
+## Phase 6C.1 editor reliability (2026-12-04)
+
+- The drawing editor now offers text selection and copying through pdfrx's viewer delegate. Selection depends on the PDF having a usable text layer; scanned/image-only content cannot be selected and OCR is not implemented.
+- Password-protected/encrypted PDFs cannot be edited. The editor rejects them before viewer setup and explains the limitation. Empty/malformed preflight has automated coverage; the malformed error/recovery UI was also verified on the emulator. Broad corruption variants and all Android storage providers were not manually exercised.
+- Selection and copying are separate from persisted markup. Native Highlight, Underline, StrikeOut, and text-note annotations remain unavailable; drawn marks continue to export as raster-backed PDF Stamp appearances.
+- Offline ARM64 emulator validation confirmed a word selection with handles, preview text, copy confirmation and Android clipboard overlay; selection-to-drawing mode transition preserved the pending stroke; image-only page messaging; encrypted and malformed-PDF friendly rejection with recovery; a word selection on a 90° rotated page; and new-file export/PDFium preview. Multi-line selection remains unverified in this milestone.
+
 Phase 5 Office conversion work is deferred. No Office conversion engine experiment is active.
 
 ## Phase 4I release-candidate status (2026-12-03)

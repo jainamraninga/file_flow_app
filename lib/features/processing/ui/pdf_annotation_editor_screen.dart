@@ -7,11 +7,13 @@ import 'package:go_router/go_router.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../data/conversion_history_repository.dart';
+import '../models/pdf_editor_availability.dart';
+import '../models/pdf_editor_error.dart';
+import '../models/pdf_editor_mode.dart';
 import '../models/pdf_annotation_session.dart';
 import '../models/processing_models.dart';
 import '../services/pdf_annotation_service.dart';
-
-enum _EditorTool { pen, eraser, pan }
+import '../services/pdf_editor_selection_actions.dart';
 
 class PdfAnnotationEditorScreen extends StatefulWidget {
   const PdfAnnotationEditorScreen({super.key});
@@ -24,19 +26,30 @@ class PdfAnnotationEditorScreen extends StatefulWidget {
 class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   final _session = PdfAnnotationSession();
   final _viewerController = PdfViewerController();
+  late final PdfTextSearchSession _textSearch =
+      PdfTextSearchSession(_viewerController);
   final _service = PdfAnnotationService();
   final _history = ConversionHistoryRepository();
   DocumentInput? _input;
   PdfFreehandStroke? _draft;
   PdfNormalizedPoint? _lastEraserPoint;
-  _EditorTool _tool = _EditorTool.pen;
+  PdfEditorMode _tool = PdfEditorMode.pen;
   Color _penColor = Colors.red;
   double _penWidth = 2;
   double _penOpacity = 1;
   int _currentPage = 1;
   int _zoomPercent = 100;
+  int _viewerRetry = 0;
+  int _selectionRequest = 0;
   int _signatureCount = 0;
   bool _busy = false;
+  bool _openingInput = false;
+  bool _viewerFailed = false;
+  bool _checkingPageText = false;
+  int? _textStatusPage;
+  String? _inputError;
+  String? _viewerError;
+  String? _selectedText;
   String? _error;
   CancellationToken? _cancelToken;
 
@@ -53,32 +66,273 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   }
 
   bool get _hasChanges => _session.hasPendingChanges;
+  bool get _canExport => PdfEditorAvailability.canExport(
+        hasValidDocument: _input != null,
+        hasPendingMarks: _hasChanges,
+        viewerFailed: _viewerFailed,
+      );
 
   Future<void> _pick() async {
-    final picker = await FilePicker.pickFiles(
-        type: FileType.custom, allowedExtensions: const ['pdf']);
-    if (picker.isEmpty || picker.first.path == null) return;
-    if (_hasChanges && !await _confirmDiscard()) return;
-    final file = picker.first;
-    final nextInput = DocumentInput(
-        path: file.path!, name: file.name, size: File(file.path!).lengthSync());
-    var signatureCount = 0;
+    if (_busy || _openingInput) return;
+
+    late final List<PlatformFile> picker;
     try {
-      signatureCount = await _service.signatureCount(nextInput);
-    } catch (_) {
-      // The regular viewer/export reports detailed open errors. Do not block
-      // selection solely because signature inspection is unavailable.
+      picker = await FilePicker.pickFiles(
+          type: FileType.custom, allowedExtensions: const ['pdf']);
+    } catch (error) {
+      _showPickerFailure(PdfEditorError.from(error));
+      return;
     }
+    if (picker.isEmpty) return;
+    final file = picker.first;
+    final path = file.path;
+    if (path == null) {
+      _showPickerFailure(const PdfEditorError(
+        PdfEditorErrorKind.access,
+        'FileFlow could not access the selected file. Choose another PDF.',
+      ));
+      return;
+    }
+    if (_hasChanges && !await _confirmDiscard()) return;
+
+    // A failed replacement must not leave the previous document editable.
     setState(() {
-      _input = nextInput;
-      _draft = null;
+      _input = null;
+      _openingInput = true;
+      _viewerFailed = false;
+      _viewerError = null;
+      _inputError = null;
       _error = null;
-      _tool = _EditorTool.pan;
-      _currentPage = 1;
-      _signatureCount = signatureCount;
-      // A picked PDF starts a fresh editing session.
+      _signatureCount = 0;
+      _selectedText = null;
       _session.discard();
     });
+    try {
+      final source = File(path);
+      final nextInput = DocumentInput(
+          path: path, name: file.name, size: await source.length());
+      await _service.validateForEditing(nextInput);
+      var signatureCount = 0;
+      try {
+        signatureCount = await _service.signatureCount(nextInput);
+      } catch (error) {
+        if (mounted) {
+          debugPrint('PDF signature inspection failed (${error.runtimeType}).');
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _input = nextInput;
+        _openingInput = false;
+        _tool = PdfEditorMode.pan;
+        _currentPage = 1;
+        _signatureCount = signatureCount;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      _showInputFailure(PdfEditorError.from(error));
+    }
+  }
+
+  void _showPickerFailure(PdfEditorError failure) {
+    if (!mounted) return;
+    if (_input == null) {
+      _showInputFailure(failure);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(failure.message)),
+    );
+  }
+
+  void _showInputFailure(PdfEditorError failure) {
+    if (!mounted) return;
+    setState(() {
+      _input = null;
+      _openingInput = false;
+      _viewerFailed = true;
+      _viewerError = failure.message;
+      _inputError = failure.message;
+      _session.discard();
+      _draft = null;
+    });
+  }
+
+  void _retryViewer() {
+    if (_input == null || _busy) return;
+    setState(() {
+      _viewerRetry++;
+      _viewerFailed = false;
+      _viewerError = null;
+      _selectedText = null;
+    });
+  }
+
+  Future<void> _closeDocument() async {
+    if (_hasChanges && !await _confirmDiscard()) return;
+    if (!mounted) return;
+    setState(() {
+      _input = null;
+      _session.discard();
+      _draft = null;
+      _selectedText = null;
+      _viewerFailed = false;
+      _viewerError = null;
+      _inputError = null;
+    });
+  }
+
+  Widget _documentFailure(PdfEditorError failure, {required bool viewer}) =>
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.picture_as_pdf_outlined,
+                    size: 44, color: Theme.of(context).colorScheme.error),
+                const SizedBox(height: 12),
+                Text(failure.message, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _pick,
+                      icon: const Icon(Icons.folder_open_outlined),
+                      label: const Text('Choose another PDF'),
+                    ),
+                    if (viewer && failure.canRetry)
+                      OutlinedButton.icon(
+                        onPressed: _retryViewer,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Retry'),
+                      ),
+                    TextButton(
+                      onPressed: viewer ? _closeDocument : () => context.pop(),
+                      child: Text(viewer ? 'Close document' : 'Close'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _viewerErrorBanner(
+    BuildContext context,
+    Object error,
+    StackTrace? stackTrace,
+    PdfDocumentRef documentRef,
+  ) {
+    final mapped = PdfEditorError.from(error);
+    if (mounted && !_viewerFailed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _viewerFailed) return;
+        setState(() {
+          _viewerFailed = true;
+          _viewerError = mapped.message;
+          _selectedText = null;
+        });
+      });
+    }
+    return _documentFailure(mapped, viewer: true);
+  }
+
+  Future<void> _setTool(PdfEditorMode tool) async {
+    if (_busy || tool == _tool) return;
+    if (tool != PdfEditorMode.selectText &&
+        _tool == PdfEditorMode.selectText &&
+        _viewerController.isReady) {
+      await _viewerController.textSelectionDelegate.clearTextSelection();
+    }
+    if (!mounted) return;
+    setState(() {
+      _tool = tool;
+      _draft = null;
+      _lastEraserPoint = null;
+      _selectedText = null;
+      _textStatusPage = null;
+    });
+    if (tool == PdfEditorMode.selectText) _checkCurrentPageText();
+  }
+
+  void _onTextSelectionChanged(PdfTextSelection selection) {
+    final request = ++_selectionRequest;
+    if (_tool != PdfEditorMode.selectText || !selection.hasSelectedText) {
+      if (_selectedText != null && mounted) {
+        setState(() => _selectedText = null);
+      }
+      return;
+    }
+    selection.getSelectedText().then((text) {
+      if (!mounted ||
+          request != _selectionRequest ||
+          _tool != PdfEditorMode.selectText) {
+        return;
+      }
+      setState(() => _selectedText = text.trim().isEmpty ? null : text);
+    }).catchError((Object error) {
+      debugPrint('PDF text selection read failed (${error.runtimeType}).');
+    });
+  }
+
+  Future<void> _copySelectedText() async {
+    if (_tool != PdfEditorMode.selectText ||
+        !_viewerController.isReady ||
+        !_viewerController.textSelectionDelegate.hasSelectedText) {
+      return;
+    }
+    final copied = await PdfEditorSelectionActions.copy(
+        _viewerController.textSelectionDelegate);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(copied ? 'Text copied' : 'Text could not be copied'),
+    ));
+  }
+
+  Future<void> _clearTextSelection() async {
+    if (!_viewerController.isReady) return;
+    await _viewerController.textSelectionDelegate.clearTextSelection();
+    if (mounted) setState(() => _selectedText = null);
+  }
+
+  Future<void> _checkCurrentPageText() async {
+    if (_tool != PdfEditorMode.selectText ||
+        !_viewerController.isReady ||
+        _currentPage < 1) {
+      return;
+    }
+    final page = _currentPage;
+    setState(() {
+      _checkingPageText = true;
+      _textStatusPage = page;
+    });
+    try {
+      final text = await _textSearch.loadText(pageNumber: page);
+      if (!mounted ||
+          _tool != PdfEditorMode.selectText ||
+          _currentPage != page) {
+        return;
+      }
+      setState(() {
+        _checkingPageText = false;
+        _textStatusPage =
+            text != null && text.fullText.trim().isNotEmpty ? null : page;
+      });
+    } catch (error) {
+      debugPrint('PDF page text check failed (${error.runtimeType}).');
+      if (mounted && _currentPage == page) {
+        setState(() {
+          _checkingPageText = false;
+          _textStatusPage = null;
+        });
+      }
+    }
   }
 
   Future<bool> _confirmDiscard() async {
@@ -117,10 +371,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     if (_currentPage != page.pageNumber) {
       setState(() => _currentPage = page.pageNumber);
     }
-    if (_tool == _EditorTool.eraser) {
+    if (_tool.erasesPendingStrokes) {
       _lastEraserPoint = point;
       _eraseAt(point, page);
-    } else if (_tool == _EditorTool.pen) {
+    } else if (_tool.capturesDrawing) {
       setState(() => _draft = PdfFreehandStroke(
           pageNumber: page.pageNumber,
           points: [point],
@@ -132,7 +386,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
 
   void _update(Offset local, PdfPage page, Size pageSize) {
     final point = _point(local, page, pageSize);
-    if (_tool == _EditorTool.eraser) {
+    if (_tool.erasesPendingStrokes) {
       final previous = _lastEraserPoint;
       _lastEraserPoint = point;
       _eraseAlong(previous, point, page);
@@ -304,7 +558,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
 
   Future<void> _save() async {
     final input = _input;
-    if (input == null || !_hasChanges) return;
+    if (input == null || !_canExport) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -321,7 +575,12 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _session.discard();
       if (mounted) context.push('/pdf-result', extra: result);
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) {
+        final message = error is ProcessingFailure
+            ? error.message
+            : PdfEditorError.from(error).message;
+        setState(() => _error = message);
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -335,6 +594,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   @override
   void dispose() {
     _viewerController.removeListener(_updateZoomPercent);
+    _textSearch.dispose();
     _history.close();
     _service.dispose();
     super.dispose();
@@ -366,108 +626,148 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
             ],
           ),
           body: _input == null
-              ? Center(
-                  child: FilledButton.icon(
-                      onPressed: _pick,
-                      icon: const Icon(Icons.picture_as_pdf_outlined),
-                      label: const Text('Open PDF')))
-              : Column(children: [
-                  _toolbar(context),
-                  if (_signatureCount > 0)
-                    MaterialBanner(
-                      leading: const Icon(Icons.warning_amber_outlined),
-                      content: Text(
-                          'This PDF has $_signatureCount digital signature(s). Rewriting it may invalidate them; verify signatures independently after export.'),
-                      actions: const [SizedBox.shrink()],
-                    ),
-                  Expanded(
-                    child: PdfViewer.file(
-                      _input!.path,
-                      controller: _viewerController,
-                      params: PdfViewerParams(
-                        annotationRenderingMode:
-                            PdfAnnotationRenderingMode.annotationAndForms,
-                        panEnabled: _tool == _EditorTool.pan,
-                        scaleEnabled: _tool == _EditorTool.pan,
-                        onViewerReady: (_, __) => _updateZoomPercent(),
-                        onPageChanged: (page) =>
-                            setState(() => _currentPage = page ?? 1),
-                        pageOverlaysBuilder: (context, pageRect, page) {
-                          final pageStrokes = [
-                            ..._session.strokes.where((stroke) =>
-                                stroke.pageNumber == page.pageNumber),
-                            if (_draft?.pageNumber == page.pageNumber) _draft!,
-                          ];
-                          final interactive =
-                              _tool != _EditorTool.pan && !_busy;
-                          return [
-                            Positioned.fill(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.translucent,
-                                onPanStart: !interactive
-                                    ? null
-                                    : (details) => _start(details.localPosition,
-                                        page, pageRect.size),
-                                onPanUpdate: !interactive
-                                    ? null
-                                    : (details) => _update(
-                                        details.localPosition,
-                                        page,
-                                        pageRect.size),
-                                onPanEnd: !interactive
-                                    ? null
-                                    : (_) {
-                                        if (_tool == _EditorTool.pen) {
-                                          _finish();
-                                        } else {
-                                          _lastEraserPoint = null;
-                                        }
-                                      },
-                                onPanCancel: !interactive
-                                    ? null
-                                    : _tool == _EditorTool.pen
-                                        ? () => setState(() => _draft = null)
-                                        : () => _lastEraserPoint = null,
-                                child: IgnorePointer(
-                                  ignoring: true,
-                                  child: CustomPaint(
-                                      painter: _StrokePainter(
-                                          page, pageRect.size, pageStrokes)),
-                                ),
-                              ),
+              ? _openingInput
+                  ? const Center(child: CircularProgressIndicator())
+                  : _inputError != null
+                      ? _documentFailure(PdfEditorError.from(_inputError!),
+                          viewer: false)
+                      : Center(
+                          child: FilledButton.icon(
+                              onPressed: _pick,
+                              icon: const Icon(Icons.picture_as_pdf_outlined),
+                              label: const Text('Open PDF')))
+              : _viewerFailed
+                  ? _documentFailure(PdfEditorError.from(_viewerError ?? ''),
+                      viewer: true)
+                  : Column(children: [
+                      _toolbar(context),
+                      if (_signatureCount > 0)
+                        MaterialBanner(
+                          leading: const Icon(Icons.warning_amber_outlined),
+                          content: Text(
+                              'This PDF has $_signatureCount digital signature(s). Rewriting it may invalidate them; verify signatures independently after export.'),
+                          actions: const [SizedBox.shrink()],
+                        ),
+                      Expanded(
+                        child: PdfViewer.file(
+                          _input!.path,
+                          key: ValueKey('${_input!.path}:$_viewerRetry'),
+                          controller: _viewerController,
+                          params: PdfViewerParams(
+                            annotationRenderingMode:
+                                PdfAnnotationRenderingMode.annotationAndForms,
+                            panEnabled: _tool.navigatesDocument,
+                            scaleEnabled: _tool.navigatesDocument,
+                            textSelectionParams: PdfTextSelectionParams(
+                              enabled: _tool.selectsText,
+                              enableSelectionHandles: true,
+                              onTextSelectionChange: _onTextSelectionChanged,
                             ),
-                          ];
-                        },
-                      ),
-                    ),
-                  ),
-                  if (_error != null)
-                    Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Text(_error!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error))),
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: _busy || !_hasChanges ? null : _save,
-                          icon: _busy
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.save_outlined),
-                          label:
-                              Text(_busy ? 'Saving copy…' : 'Save as new PDF'),
+                            errorBannerBuilder: _viewerErrorBanner,
+                            onViewerReady: (_, __) {
+                              _updateZoomPercent();
+                              _checkCurrentPageText();
+                            },
+                            onPageChanged: (page) {
+                              setState(() => _currentPage = page ?? 1);
+                              if (_tool.selectsText) _checkCurrentPageText();
+                            },
+                            pageOverlaysBuilder: (context, pageRect, page) {
+                              final pageStrokes = [
+                                ..._session.strokes.where((stroke) =>
+                                    stroke.pageNumber == page.pageNumber),
+                                if (_draft?.pageNumber == page.pageNumber)
+                                  _draft!,
+                              ];
+                              final interactive = !_tool.navigatesDocument &&
+                                  !_tool.selectsText &&
+                                  !_busy &&
+                                  !_viewerFailed;
+                              return [
+                                Positioned.fill(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.translucent,
+                                    onPanStart: !interactive
+                                        ? null
+                                        : (details) => _start(
+                                            details.localPosition,
+                                            page,
+                                            pageRect.size),
+                                    onPanUpdate: !interactive
+                                        ? null
+                                        : (details) => _update(
+                                            details.localPosition,
+                                            page,
+                                            pageRect.size),
+                                    onPanEnd: !interactive
+                                        ? null
+                                        : (_) {
+                                            if (_tool.capturesDrawing) {
+                                              _finish();
+                                            } else {
+                                              _lastEraserPoint = null;
+                                            }
+                                          },
+                                    onPanCancel: !interactive
+                                        ? null
+                                        : _tool.capturesDrawing
+                                            ? () =>
+                                                setState(() => _draft = null)
+                                            : () => _lastEraserPoint = null,
+                                    child: IgnorePointer(
+                                      ignoring: true,
+                                      child: CustomPaint(
+                                          painter: _StrokePainter(page,
+                                              pageRect.size, pageStrokes)),
+                                    ),
+                                  ),
+                                ),
+                              ];
+                            },
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                ]),
+                      if (_tool.selectsText) _selectionPanel(context),
+                      if (_textStatusPage == _currentPage && _tool.selectsText)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          child: Text(
+                            _checkingPageText
+                                ? 'Checking page text…'
+                                : 'No selectable text found on this page. This page may contain scanned images.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      if (_error != null)
+                        Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Text(_error!,
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(context).colorScheme.error))),
+                      SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: _busy || !_canExport ? null : _save,
+                              icon: _busy
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2))
+                                  : const Icon(Icons.save_outlined),
+                              label: Text(
+                                  _busy ? 'Saving copy…' : 'Save as new PDF'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
         ),
       );
 
@@ -478,31 +778,38 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            _toolButton(_EditorTool.pen, Icons.edit_outlined, 'Pen'),
-            _toolButton(_EditorTool.eraser, Icons.backspace_outlined, 'Eraser'),
-            _toolButton(
-                _EditorTool.pan, Icons.pan_tool_alt_outlined, 'Pan and zoom'),
-            IconButton(
-                tooltip: 'Undo',
-                onPressed: _busy || !_session.canUndo
-                    ? null
-                    : () => setState(() => _session.undo()),
-                icon: const Icon(Icons.undo)),
-            IconButton(
-                tooltip: 'Redo',
-                onPressed: _busy || !_session.canRedo
-                    ? null
-                    : () => setState(() => _session.redo()),
-                icon: const Icon(Icons.redo)),
-            IconButton(
-                tooltip: 'Clear current page',
-                onPressed: _busy || _session.strokesOnPage(_currentPage).isEmpty
-                    ? null
-                    : _clearPage,
-                icon: const Icon(Icons.delete_sweep_outlined)),
-          ]),
-          if (_tool == _EditorTool.pan)
+          SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child:
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                _toolButton(PdfEditorMode.pen, Icons.edit_outlined, 'Pen'),
+                _toolButton(
+                    PdfEditorMode.eraser, Icons.backspace_outlined, 'Eraser'),
+                _toolButton(PdfEditorMode.pan, Icons.pan_tool_alt_outlined,
+                    'Pan and zoom'),
+                _toolButton(
+                    PdfEditorMode.selectText, Icons.text_fields, 'Select text'),
+                IconButton(
+                    tooltip: 'Undo',
+                    onPressed: _busy || !_session.canUndo
+                        ? null
+                        : () => setState(() => _session.undo()),
+                    icon: const Icon(Icons.undo)),
+                IconButton(
+                    tooltip: 'Redo',
+                    onPressed: _busy || !_session.canRedo
+                        ? null
+                        : () => setState(() => _session.redo()),
+                    icon: const Icon(Icons.redo)),
+                IconButton(
+                    tooltip: 'Clear current page',
+                    onPressed:
+                        _busy || _session.strokesOnPage(_currentPage).isEmpty
+                            ? null
+                            : _clearPage,
+                    icon: const Icon(Icons.delete_sweep_outlined)),
+              ])),
+          if (_tool.navigatesDocument)
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               IconButton(
                   tooltip: 'Zoom out',
@@ -514,7 +821,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   onPressed: _busy ? null : () => _zoomBy(1.25),
                   icon: const Icon(Icons.zoom_in)),
             ]),
-          if (_tool == _EditorTool.pen)
+          if (_tool.capturesDrawing)
             Wrap(
               alignment: WrapAlignment.center,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -607,11 +914,47 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         ),
       );
 
-  Widget _toolButton(_EditorTool tool, IconData icon, String label) {
+  Widget _selectionPanel(BuildContext context) {
+    if (_selectedText == null || _selectedText!.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final delegate = _viewerController.textSelectionDelegate;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _selectedText!,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Copy selected text',
+              onPressed:
+                  _busy || !delegate.isCopyAllowed ? null : _copySelectedText,
+              icon: const Icon(Icons.copy_outlined),
+            ),
+            IconButton(
+              tooltip: 'Clear text selection',
+              onPressed: _busy ? null : _clearTextSelection,
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _toolButton(PdfEditorMode tool, IconData icon, String label) {
     final scheme = Theme.of(context).colorScheme;
     return IconButton(
       tooltip: label,
-      onPressed: _busy ? null : () => setState(() => _tool = tool),
+      onPressed: _busy ? null : () => _setTool(tool),
       style: IconButton.styleFrom(
           backgroundColor:
               _tool == tool ? scheme.secondaryContainer : scheme.surface),
