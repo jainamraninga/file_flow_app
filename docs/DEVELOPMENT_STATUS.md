@@ -2,9 +2,13 @@
 
 ## Phase 6B bounded vertical slice (2026-12-04)
 
-Phase 6B's bounded freehand drawing vertical slice is implemented on `feature/phase-6a-pdf-editor`, based on Phase 6A commit `2a8d019231c5c3b621ba063783dc7a125c030306`. Production `main` is unchanged. It adds per-stroke style, Pen/Erase/Pan modes, page-scoped pending-stroke erase and clear, undo/redo, unsaved-change confirmation, and output validation. Existing Stamp, highlight, link, form-field, and rotated-page retention passes a generated automated fixture. Final validation passed: dependency resolution, formatting (63 files), analysis, 56 parallel and serial tests, debug build, and split ARMv7/ARM64/x86_64 release builds. Offline ARM64 emulator acceptance verified rotated-page drawing and alignment, PDFium preview, document-picker save, one history entry, and unchanged input hash. See `PHASE_6B_IMPLEMENTATION.md` for test scope and unexecuted checks. No merge to `main` or Phase 6C work has started.
+Phase 6B's bounded freehand drawing vertical slice is implemented on `feature/phase-6a-pdf-editor`, based on Phase 6A commit `2a8d019231c5c3b621ba063783dc7a125c030306`. Production `main` is unchanged. It adds per-stroke style, Pen/Erase/Pan modes, page-scoped pending-stroke erase and clear, undo/redo, unsaved-change confirmation, and output validation. Existing Stamp, highlight, link, form-field, and rotated-page retention passes a generated automated fixture. Final validation passed: dependency resolution, formatting (63 files), analysis, 56 parallel and serial tests, debug build, and split ARMv7/ARM64/x86_64 release builds. Offline ARM64 emulator acceptance verified rotated-page drawing and alignment, PDFium preview, document-picker save, one history entry, and unchanged input hash. See `PHASE_6B_IMPLEMENTATION.md` for test scope and unexecuted checks. No merge to `main` has occurred.
 
 Phase 5 Office conversions are deferred. No Office conversion engine experiment is active.
+
+## Phase 6C text markup capability review (2026-12-04)
+
+Phase 6C stopped after the required capability review: `pdfrx` supports underlying text selection APIs, but FileFlow has no dedicated selection/copy workflow; `pdf_manipulator` cannot write native Highlight/Underline/StrikeOut annotations onto existing text during rewrite. No text markup tools, dependencies, or visual Stamp fallback were added. Follow-up offline ARM64 checks passed drawing/export/PDFium preview at 180° and 270° and opening Android's share sheet. The encrypted-input check exposed raw `PdfException` stack-trace output; a real signed fixture was unavailable. Details and limits are in `PHASE_6C_IMPLEMENTATION.md`. No Phase 6D work or merge to `main` has started.
 
 ## Current status (2026-12-03)
 

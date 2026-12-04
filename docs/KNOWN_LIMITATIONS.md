@@ -8,8 +8,16 @@
 - The editor warns when digital signatures are detected. Rewriting may invalidate their cryptographic signatures; no signed certificate fixture was tested, and no preservation claim is made.
 - Annotation appearance targets 3 pixels per PDF point, capped at 4096 pixels per dimension and 16 megapixels per stroke image. Larger regions are rendered at lower effective resolution. Aggregate memory for many strokes is not profiled.
 - Erase applies only to pending session strokes on the touched page. It does not remove original PDF content or pre-existing annotations. Undo history is in-memory and bounded to 100 actions.
-- Pan/zoom and drawing use explicit modes so pointer gestures are not interpreted as both navigation and marks. Offline ARM64 emulator acceptance verified zoom, 90° rotated-page alignment, stroke erase/undo/redo, clear/undo/redo, PDFium preview, document-picker save, history, and an unchanged input hash. Share and manual drawing at 180°/270° remain unverified; see `PHASE_6B_IMPLEMENTATION.md`.
+- Pan/zoom and drawing use explicit modes so pointer gestures are not interpreted as both navigation and marks. Offline ARM64 emulator acceptance verified zoom, 90°/180°/270° rotated-page alignment, stroke erase/undo/redo, clear/undo/redo, PDFium preview, document-picker save, share-sheet opening, history, and an unchanged input hash. The encrypted-input viewer error and signed-fixture limits are in `PHASE_6C_IMPLEMENTATION.md`.
 - Android runtime coverage is limited to the available ARM64 emulator; building ARMv7 and x86_64 artifacts is not runtime verification.
+
+## Phase 6C capability review (2026-12-04)
+
+- The installed viewer exposes text-selection APIs, character rectangles, selection ranges/handles, and copy operations, but FileFlow has not added a dedicated selection workflow to its editor.
+- The current `pdf_manipulator` writer can create Highlight/Underline/StrikeOut markup only when writing new text with `PdfBuilder`; it cannot attach those native markup subtypes or explicit QuadPoints to existing page text during rewrite. Annotation-reading support is not annotation-writing support. FileFlow does not enable a raster Stamp fallback for text markup.
+- Password-protected input was selected in the Android editor. The pdfrx viewer displayed an uncaught-looking raw `PdfException` and stack trace instead of a concise error. Export-time encrypted-file rejection was not reached. Treat encrypted opening as a user-facing error handling defect pending a focused fix.
+- A real certificate-backed signed fixture was not available, so the digital-signature warning was not exercised on-device. Signature preservation is not promised.
+- Follow-up 180°/270° drawing/export/PDFium preview and Android share-sheet checks passed for the noted local fixture; this is narrow manual evidence, not broad device or document coverage. Exact results are in `PHASE_6C_IMPLEMENTATION.md`.
 
 Phase 5 Office conversion work is deferred. No Office conversion engine experiment is active.
 

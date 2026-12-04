@@ -46,7 +46,7 @@ Executed on the offline ARM64 Android emulator (`emulator-5554`, 16 KB page size
 - Saved via the Android document picker; the app reported “Saved to the selected location.” History showed exactly one “Draw on PDF” record for the export.
 - The original fixture SHA-256 remained `1254826c4eb6e8bc76d0c5ab282aa0d8640192dbe05d6f8e5238b51ae556db24` after export.
 
-Not executed: share sheet; runtime handling of encrypted or signed inputs; manual drawing after 180° or 270° rotation; other Android architectures at runtime. The emulator had no active default network; no network service is used by this feature.
+Phase 6B follow-up on 2026-12-04 opened the Android share sheet successfully and manually drew/exported/reopened marks on 180° and 270° rotated pages using a four-page mixed-size fixture. The export preview showed the marks on the intended pages. The encrypted fixture opened into a raw `PdfException` stack trace rather than a friendly unsupported-file message; export-time encryption rejection was not reached in that run. A genuine signed fixture was not available, so the warning path remains unverified at runtime. Other Android architectures were not runtime-tested. See `PHASE_6C_IMPLEMENTATION.md` for exact fixture and outcome.
 
 ## Limitations and remaining work
 
@@ -57,5 +57,5 @@ Not executed: share sheet; runtime handling of encrypted or signed inputs; manua
 - Existing stamps are guarded by subtype counts; the fixture checks representative annotation metadata, not every PDF annotation subtype or vendor-specific object. Attachments, tagged accessibility structure, JavaScript/actions, XFA, embedded files, and unusual extensions remain unvalidated.
 - The resolution cap protects individual appearance images, but a document with many very long strokes can still require substantial aggregate memory and output size.
 - Android runtime is validated on the available ARM64 emulator only. ARMv7/x86_64 build results do not establish runtime behavior on those architectures.
-- Save and history were manually exercised from the editor result. Share was not exercised in this acceptance pass.
-- Phase 5 Office conversions remain deferred. Phase 6C and later features have not started.
+- Save and history were manually exercised from the editor result. Share and additional 180°/270° rotation checks passed in the bounded Phase 6C follow-up; encrypted input currently exposes the viewer stack trace described above.
+- Phase 5 Office conversions remain deferred. Phase 6C was limited to capability review and targeted validation; Phase 6D and later features have not started.
