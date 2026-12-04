@@ -181,6 +181,27 @@ class PdfAnnotationService {
           object.y + object.height > 1)) {
         throw const ProcessingFailure('A text object has invalid page bounds.');
       }
+      if (session.imageObjects.any((object) =>
+          object.pageNumber < 1 ||
+          object.pageNumber > pages.length ||
+          object.pixelWidth < 1 ||
+          object.pixelHeight < 1 ||
+          object.pixelWidth * object.pixelHeight > 8 * 1024 * 1024 ||
+          object.width * pages[object.pageNumber - 1].width > 1365 ||
+          object.height * pages[object.pageNumber - 1].height > 1365 ||
+          object.opacity < 0 ||
+          object.opacity > 1 ||
+          object.rotation != 0 ||
+          object.x < 0 ||
+          object.y < 0 ||
+          object.width <= 0 ||
+          object.height <= 0 ||
+          object.x + object.width > 1 ||
+          object.y + object.height > 1 ||
+          !File(object.assetPath).existsSync())) {
+        throw const ProcessingFailure(
+            'An image is unavailable or has invalid page bounds.');
+      }
       final task = _pdf.rewrite(PdfFile(source), sink, (editor) async {
         for (var index = 0; index < session.strokes.length; index++) {
           token.throwIfCancelled();
@@ -204,6 +225,22 @@ class PdfAnnotationService {
           );
           await editor.addImageStamp(
             MemorySource(await _renderText(object, bounds)),
+            bounds: bounds,
+            pages: PdfPages.single(object.pageNumber - 1),
+            opacity: object.opacity,
+          );
+        }
+        for (final object in session.imageObjects) {
+          token.throwIfCancelled();
+          final info = pages[object.pageNumber - 1];
+          final bounds = PdfRect(
+            x: object.x * info.width,
+            y: object.y * info.height,
+            width: object.width * info.width,
+            height: object.height * info.height,
+          );
+          await editor.addImageStamp(
+            MemorySource(await File(object.assetPath).readAsBytes()),
             bounds: bounds,
             pages: PdfPages.single(object.pageNumber - 1),
             opacity: object.opacity,
@@ -243,6 +280,9 @@ class PdfAnnotationService {
                   .length +
               session.textObjects
                   .where((object) => object.pageNumber == page + 1)
+                  .length +
+              session.imageObjects
+                  .where((object) => object.pageNumber == page + 1)
                   .length;
           final expectedStampCount = original
                   .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
@@ -281,6 +321,10 @@ class PdfAnnotationService {
           expected.update(stroke.pageNumber - 1, (count) => count + 1,
               ifAbsent: () => 1);
         }
+        for (final object in session.imageObjects) {
+          expected.update(object.pageNumber - 1, (count) => count + 1,
+              ifAbsent: () => 1);
+        }
         for (final entry in expected.entries) {
           final annotations = await check.annotations(entry.key);
           final stampCount = annotations
@@ -302,7 +346,7 @@ class PdfAnnotationService {
       }
       return ProcessingResult(
         operationId: operationId,
-        toolName: 'Draw on PDF',
+        toolName: 'Edit PDF',
         inputNames: [input.name],
         outputPath: output.path,
         outputName: p.basename(output.path),
@@ -312,8 +356,8 @@ class PdfAnnotationService {
         pageCount: pageCount,
         createdAt: DateTime.now(),
         details: hadSignatures
-            ? 'Freehand marks saved as raster-backed PDF Stamp annotations. Editing may invalidate digital signatures; the output signature validity must be checked independently.'
-            : 'Freehand marks saved as raster-backed PDF Stamp annotations.',
+            ? 'Added marks, text, and images are visual PDF Stamp annotations. Editing may invalidate digital signatures; verify signature validity independently.'
+            : 'Added marks, text, and images are visual PDF Stamp annotations, not original editable page content.',
       );
     } catch (error) {
       if (await output.exists()) await output.delete();

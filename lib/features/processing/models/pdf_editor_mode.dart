@@ -1,4 +1,12 @@
-enum PdfEditorMode { pen, eraser, pan, selectText, selectObject, placeText }
+enum PdfEditorMode {
+  pen,
+  eraser,
+  pan,
+  selectText,
+  selectObject,
+  placeText,
+  placeImage
+}
 
 extension PdfEditorModeCapabilities on PdfEditorMode {
   bool get capturesDrawing => this == PdfEditorMode.pen;

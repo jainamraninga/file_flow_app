@@ -5,13 +5,13 @@
 3. PDF organization: structural editing is implemented. Insert Pages and exact-position moves pass targeted Android checks; drag reordering is disabled above 50 pages because long-distance placement was unreliable. Prior synthetic organizer measurements remain in `PDF_ORGANIZER_STRESS_TESTS.md`.
 4. PDF analysis/compression/metadata/flattening and batch compression: complete for the approved bounded Phase 4 scope on the existing engine; merged to `main`. Undeveloped edge cases and untested matrices remain listed in `PHASE_4_READINESS.md`, `COMPRESSION_BENCHMARKS.md`, and `KNOWN_LIMITATIONS.md`.
 5. Office conversion development is deferred; no Office engine experiment or implementation is active.
-6. PDF annotations and editing: Phase 6A/6B freehand drawing and Phase 6C.1 text selection/copy are implemented on `feature/phase-6a-pdf-editor`. Phase 6D.2 adds styling and pending visual text-object selection/edit/move/resize/delete with shared undo/redo; exported content is a raster-backed Stamp. Arbitrary object rotation, validated visual alignment on rotated pages, image insertion, watermarks, numbering, and native text markup remain unavailable.
+6. PDF annotations and editing: Phase 6A/6B freehand drawing, Phase 6C.1 text selection/copy, Phase 6D.2 visual text objects, and Phase 6D.3 pending image insertion/manipulation are implemented on `feature/phase-6a-pdf-editor`. Text and images export as image-backed Stamp annotations. Image resize/on-device edge cases, visual alignment on rotated pages, arbitrary object rotation, watermarks, numbering, and native text markup remain under validation or unavailable.
 7. PDF security and metadata tools.
 8. Scanning and OCR.
 9. Optional local AI.
 10. Release hardening, performance, accessibility, and broader device validation.
 
-Repair PDF is deferred. Permanent qpdf integration is deferred and remains isolated on the experiment branch. Phase 4 is complete for its bounded approved scope; Phase 5 Office conversion work is deferred. Phase 6D.2 is in progress on the feature branch; see `PHASE_6D2_IMPLEMENTATION.md` for exact limits and final validation. Do not merge to `main` or begin Phase 6D.3 without approval.
+Repair PDF is deferred. Permanent qpdf integration is deferred and remains isolated on the experiment branch. Phase 4 is complete for its bounded approved scope; Phase 5 Office conversion work is deferred. Phase 6D.3 remains on the feature branch and has not been merged to `main`; see `PHASE_6D3_IMPLEMENTATION.md` for implementation evidence and remaining acceptance gaps. Wait for approval before Phase 6D.4.
 
 ## Phase 4G status (2026-12-02)
 

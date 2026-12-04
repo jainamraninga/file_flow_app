@@ -7,10 +7,12 @@ import 'package:fileflow/features/processing/models/processing_models.dart';
 import 'package:fileflow/features/processing/services/output_file_service.dart';
 import 'package:fileflow/features/processing/services/pdf_annotation_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf_manipulator/io.dart';
 import 'package:pdf_manipulator/pdf_manipulator.dart' hide PdfPoint;
+import 'package:fileflow/features/processing/services/pdf_editor_image_assets.dart';
 
 class _Outputs extends OutputFileService {
   _Outputs(this.root);
@@ -203,6 +205,218 @@ void main() {
         isFalse);
     expect(session.textById('guarded')!.text, 'valid');
     expect(session.textById('missing'), isNull);
+  });
+
+  test(
+      'image objects keep stable identity, aspect ratio and mixed undo history',
+      () {
+    final session = PdfAnnotationSession();
+    const image = PdfImageObject(
+        id: 'image-1',
+        pageNumber: 1,
+        assetPath: '/tmp/session/image.png',
+        pixelWidth: 400,
+        pixelHeight: 200,
+        x: .1,
+        y: .2,
+        width: .4,
+        height: .2);
+    expect(session.addImage(image), isTrue);
+    expect(session.imageById('image-1')!.aspectRatio, 2);
+    session.beginImageEdit();
+    expect(
+        session.updateImage(
+            image.copyWith(x: .2, width: .5, height: .25, opacity: .4),
+            recordUndo: false),
+        isTrue);
+    expect(session.imageById('image-1')!.opacity, .4);
+    expect(session.undo(), isTrue);
+    expect(session.imageById('image-1'), image);
+    expect(session.redo(), isTrue);
+    expect(session.imageById('image-1')!.x, .2);
+    expect(session.removeImage('image-1'), isTrue);
+    expect(session.undo(), isTrue);
+    expect(session.imageById('image-1'), isNotNull);
+    expect(session.addImage(image.copyWith(x: .9)), isFalse);
+  });
+
+  test('stroke, text, and image objects undo and redo in one shared order', () {
+    final session = PdfAnnotationSession();
+    const stroke = PdfFreehandStroke(
+      pageNumber: 1,
+      points: [PdfNormalizedPoint(.1, .1), PdfNormalizedPoint(.2, .2)],
+    );
+    const text = PdfTextObject(
+      id: 'mixed-text',
+      pageNumber: 1,
+      text: 'mixed',
+      x: .1,
+      y: .1,
+      width: .2,
+      height: .1,
+    );
+    const image = PdfImageObject(
+      id: 'mixed-image',
+      pageNumber: 1,
+      assetPath: '/session/image.png',
+      pixelWidth: 100,
+      pixelHeight: 50,
+      x: .2,
+      y: .2,
+      width: .2,
+      height: .1,
+    );
+    session
+      ..add(stroke)
+      ..addText(text)
+      ..addImage(image);
+    expect(session.undo(), isTrue);
+    expect(session.imageObjects, isEmpty);
+    expect(session.undo(), isTrue);
+    expect(session.textObjects, isEmpty);
+    expect(session.undo(), isTrue);
+    expect(session.strokes, isEmpty);
+    expect(session.redo(), isTrue);
+    expect(session.strokes, [stroke]);
+    expect(session.redo(), isTrue);
+    expect(session.textObjects, [text]);
+    expect(session.redo(), isTrue);
+    expect(session.imageObjects, [image]);
+  });
+
+  test('image hit testing chooses the most recently added overlap', () {
+    final session = PdfAnnotationSession()
+      ..addImage(const PdfImageObject(
+        id: 'under',
+        pageNumber: 1,
+        assetPath: '/under.png',
+        pixelWidth: 10,
+        pixelHeight: 10,
+        x: .1,
+        y: .1,
+        width: .5,
+        height: .5,
+      ))
+      ..addImage(const PdfImageObject(
+        id: 'top',
+        pageNumber: 1,
+        assetPath: '/top.png',
+        pixelWidth: 10,
+        pixelHeight: 10,
+        x: .2,
+        y: .2,
+        width: .5,
+        height: .5,
+      ));
+    expect(
+        session.hitTestImage(
+            pageNumber: 1, point: const PdfNormalizedPoint(.3, .3)),
+        'top');
+  });
+
+  test('image validation accepts PNG and JPEG and rejects malformed bytes',
+      () async {
+    final assets = PdfEditorImageAssets();
+    final png = img.encodePng(img.Image(width: 24, height: 12, numChannels: 4)
+      ..setPixelRgba(2, 2, 255, 0, 0, 100));
+    final jpg = img.encodeJpg(img.Image(width: 18, height: 10));
+    final pngFile = File('${root.path}/source.png')..writeAsBytesSync(png);
+    final jpgFile = File('${root.path}/source.jpg')..writeAsBytesSync(jpg);
+    final validPng = await assets.importFile(pngFile.path);
+    final validJpg = await assets.importFile(jpgFile.path);
+    expect((validPng.format, validPng.width, validPng.height), ('PNG', 24, 12));
+    expect(
+        (validJpg.format, validJpg.width, validJpg.height), ('JPEG', 18, 10));
+    final decodedPng = img.decodePng(await File(validPng.path).readAsBytes())!;
+    expect(decodedPng.getPixel(2, 2).a, 100);
+    final bad = File('${root.path}/not-an-image.bin')
+      ..writeAsBytesSync([1, 2, 3, 4]);
+    await expectLater(assets.importFile(bad.path), throwsFormatException);
+    await assets.dispose();
+    expect(await File(validPng.path).exists(), isFalse);
+  });
+
+  test('image Stamp export preserves text and source and counts the annotation',
+      () async {
+    final assets = PdfEditorImageAssets();
+    final pngBytes = img.encodePng(
+        img.Image(width: 16, height: 12, numChannels: 4)
+          ..setPixelRgba(3, 3, 20, 90, 220, 96));
+    final imageFile = File('${root.path}/transparent.png')
+      ..writeAsBytesSync(pngBytes);
+    final imported = await assets.importFile(imageFile.path);
+    final originalBytes = await source.readAsBytes();
+    final session = PdfAnnotationSession()
+      ..addImage(PdfImageObject(
+          id: 'export-image',
+          pageNumber: 1,
+          assetPath: imported.path,
+          pixelWidth: imported.width,
+          pixelHeight: imported.height,
+          x: .2,
+          y: .2,
+          width: .2,
+          height: .15,
+          opacity: .5));
+    final result = await service.export(
+        input: DocumentInput(
+            path: source.path, name: 'source.pdf', size: originalBytes.length),
+        session: session,
+        operationId: 'image-stamp-test');
+    final output = File(result.outputPath);
+    expect(await output.exists(), isTrue);
+    expect(await source.readAsBytes(), originalBytes);
+    final check = await Pdf().open(PdfFile(output));
+    try {
+      expect((await check.pageInfo()).length, 1);
+      expect(await check.text(pages: const PdfPages.single(0)),
+          contains('SELECTABLE_ANNOTATION_TEXT'));
+      expect(
+          (await check.annotations(0))
+              .where((a) => a.subtype == PdfAnnotationSubtype.stamp)
+              .length,
+          1);
+    } finally {
+      await check.dispose();
+    }
+    await assets.dispose();
+  });
+
+  test('oversized image file is rejected before decoding', () async {
+    final assets = PdfEditorImageAssets();
+    final oversized = File('${root.path}/oversized.png');
+    await oversized.writeAsBytes(
+        List<int>.filled(PdfEditorImageAssets.maxFileBytes + 1, 0));
+    await expectLater(assets.importFile(oversized.path), throwsFormatException);
+    await assets.dispose();
+  });
+
+  test('unavailable image during export removes partial output', () async {
+    final missing = File('${root.path}/deleted.png');
+    final session = PdfAnnotationSession()
+      ..addImage(const PdfImageObject(
+        id: 'missing-image',
+        pageNumber: 1,
+        assetPath: '/missing.png',
+        pixelWidth: 10,
+        pixelHeight: 10,
+        x: .1,
+        y: .1,
+        width: .2,
+        height: .2,
+      ));
+    await expectLater(
+      service.export(
+        input: DocumentInput(
+            path: source.path, name: 'source.pdf', size: await source.length()),
+        session: session,
+        operationId: 'missing-image-test',
+      ),
+      throwsA(isA<ProcessingFailure>()),
+    );
+    expect(await File('${root.path}/source annotated.pdf').exists(), isFalse);
+    expect(await source.exists(), isTrue);
+    expect(await missing.exists(), isFalse);
   });
 
   test('mixed stroke and text edit undo redo remains ordered', () {

@@ -13,6 +13,7 @@ import '../models/pdf_editor_mode.dart';
 import '../models/pdf_annotation_session.dart';
 import '../models/processing_models.dart';
 import '../services/pdf_annotation_service.dart';
+import '../services/pdf_editor_image_assets.dart';
 import '../services/pdf_editor_selection_actions.dart';
 
 class PdfAnnotationEditorScreen extends StatefulWidget {
@@ -29,6 +30,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   late final PdfTextSearchSession _textSearch =
       PdfTextSearchSession(_viewerController);
   final _service = PdfAnnotationService();
+  final _imageAssets = PdfEditorImageAssets();
   final _history = ConversionHistoryRepository();
   DocumentInput? _input;
   PdfFreehandStroke? _draft;
@@ -52,6 +54,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   String? _viewerError;
   String? _selectedText;
   String? _selectedTextObjectId;
+  String? _selectedImageObjectId;
+  PdfImageObject? _imageToPlace;
   bool _resizingTextObject = false;
   String? _error;
   CancellationToken? _cancelToken;
@@ -108,8 +112,11 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _error = null;
       _signatureCount = 0;
       _selectedText = null;
+      _selectedImageObjectId = null;
+      _imageToPlace = null;
       _session.discard();
     });
+    await _imageAssets.dispose();
     try {
       final source = File(path);
       final nextInput = DocumentInput(
@@ -158,7 +165,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _inputError = failure.message;
       _session.discard();
       _draft = null;
+      _selectedImageObjectId = null;
+      _imageToPlace = null;
     });
+    _imageAssets.dispose();
   }
 
   void _retryViewer() {
@@ -182,7 +192,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _viewerFailed = false;
       _viewerError = null;
       _inputError = null;
+      _selectedImageObjectId = null;
+      _imageToPlace = null;
     });
+    _imageAssets.dispose();
   }
 
   Widget _documentFailure(PdfEditorError failure, {required bool viewer}) =>
@@ -249,8 +262,12 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   Future<void> _setTool(PdfEditorMode tool) async {
     if (_busy) return;
     if (tool == _tool) {
-      if (tool == PdfEditorMode.selectObject && _selectedTextObjectId != null) {
-        setState(() => _selectedTextObjectId = null);
+      if (tool == PdfEditorMode.selectObject &&
+          (_selectedTextObjectId != null || _selectedImageObjectId != null)) {
+        setState(() {
+          _selectedTextObjectId = null;
+          _selectedImageObjectId = null;
+        });
       }
       return;
     }
@@ -263,19 +280,178 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     setState(() {
       if (tool == PdfEditorMode.selectObject && _tool == tool) {
         _selectedTextObjectId = null;
+        _selectedImageObjectId = null;
       }
       if (_tool == PdfEditorMode.selectObject &&
           tool != PdfEditorMode.selectObject) {
         _selectedTextObjectId = null;
+        _selectedImageObjectId = null;
       }
       _tool = tool;
       _draft = null;
       if (tool != PdfEditorMode.placeText) _textToPlace = null;
+      if (tool != PdfEditorMode.placeImage) _imageToPlace = null;
       _lastEraserPoint = null;
       _selectedText = null;
       _textStatusPage = null;
     });
     if (tool == PdfEditorMode.selectText) _checkCurrentPageText();
+  }
+
+  Future<void> _insertImage() async {
+    if (_busy || _input == null) return;
+    try {
+      final selection = await FilePicker.pickFiles(type: FileType.image);
+      if (selection.isEmpty || !mounted) return;
+      final path = selection.first.path;
+      if (path == null) {
+        throw const FormatException(
+            'FileFlow cannot access this image. Choose a local PNG or JPEG file.');
+      }
+      final image = await _imageAssets.importFile(path);
+      if (!mounted) {
+        await _imageAssets.release(image.path);
+        return;
+      }
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Insert image'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: 280, maxHeight: 240),
+                child: Image.file(File(image.path), fit: BoxFit.contain)),
+            const SizedBox(height: 8),
+            Text(
+                '${image.format} • ${image.width} × ${image.height} • ${(image.bytes / 1024).ceil()} KB'),
+            const Text('Exported as a visual PDF Stamp annotation.'),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Place on page')),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) {
+        await _imageAssets.release(image.path);
+        return;
+      }
+      setState(() {
+        _imageToPlace = PdfImageObject(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          pageNumber: 1,
+          assetPath: image.path,
+          pixelWidth: image.width,
+          pixelHeight: image.height,
+          x: 0,
+          y: 0,
+          width: 0.3,
+          height: 0.3 / image.aspectRatio,
+        );
+        _tool = PdfEditorMode.placeImage;
+        _selectedImageObjectId = null;
+        _selectedTextObjectId = null;
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(error is FormatException
+                ? error.message
+                : 'Could not open or validate this image.')));
+      }
+    }
+  }
+
+  void _placeImage(Offset local, PdfPage page, Size pageSize) {
+    final image = _imageToPlace;
+    if (image == null) return;
+    var displayWidth = (page.width * 0.36).clamp(1.0, 260.0).toDouble();
+    final heightConstrainedWidth = page.height * 0.36 * image.aspectRatio;
+    if (heightConstrainedWidth < displayWidth) {
+      displayWidth = heightConstrainedWidth;
+    }
+    final displayHeight = displayWidth / image.aspectRatio;
+    final width = displayWidth / page.width;
+    final height = displayHeight / page.height;
+    final point = _point(local, page, pageSize);
+    final x = (point.x - width / 2).clamp(0.0, 1 - width).toDouble();
+    final y = (point.y - height / 2).clamp(0.0, 1 - height).toDouble();
+    if (!_session.addImage(
+        image.copyWith(x: x, y: y, width: width, height: height, opacity: 1))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'This editing session can contain up to 50 image objects.')));
+      return;
+    }
+    setState(() {
+      _currentPage = page.pageNumber;
+      _imageToPlace = null;
+      _tool = PdfEditorMode.selectObject;
+      _selectedImageObjectId = image.id;
+    });
+  }
+
+  void _moveImageObject(String id, Offset delta, PdfPage page, Size pageSize,
+      {bool resize = false}) {
+    final object = _session.imageById(id);
+    if (object == null) return;
+    final zero = _point(Offset.zero, page, pageSize);
+    final moved = _point(delta, page, pageSize);
+    final dx = moved.x - zero.x;
+    final dy = moved.y - zero.y;
+    final next = resize
+        ? (() {
+            final pageMaxWidth =
+                (1 - object.y) * page.height * object.aspectRatio / page.width;
+            final maxWidth =
+                pageMaxWidth < 1 - object.x ? pageMaxWidth : 1 - object.x;
+            final minWidth = maxWidth < 0.02 ? maxWidth : 0.02;
+            final w = (object.width + dx).clamp(minWidth, maxWidth).toDouble();
+            final h = (w * page.width / object.aspectRatio) / page.height;
+            return object.copyWith(width: w, height: h);
+          })()
+        : object.copyWith(
+            x: (object.x + dx).clamp(0.0, 1 - object.width).toDouble(),
+            y: (object.y + dy).clamp(0.0, 1 - object.height).toDouble());
+    setState(() => _session.updateImage(next, recordUndo: false));
+  }
+
+  void _deleteSelectedImage() {
+    final id = _selectedImageObjectId;
+    if (id == null) return;
+    setState(() {
+      _session.removeImage(id);
+      _selectedImageObjectId = null;
+    });
+  }
+
+  void _undoEdit() {
+    if (!_session.undo()) return;
+    if (_selectedImageObjectId != null &&
+        _session.imageById(_selectedImageObjectId!) == null) {
+      _selectedImageObjectId = null;
+    }
+    if (_selectedTextObjectId != null &&
+        _session.textById(_selectedTextObjectId!) == null) {
+      _selectedTextObjectId = null;
+    }
+  }
+
+  void _redoEdit() {
+    if (!_session.redo()) return;
+    if (_selectedImageObjectId != null &&
+        _session.imageById(_selectedImageObjectId!) == null) {
+      _selectedImageObjectId = null;
+    }
+    if (_selectedTextObjectId != null &&
+        _session.textById(_selectedTextObjectId!) == null) {
+      _selectedTextObjectId = null;
+    }
   }
 
   Future<PdfTextObject?> _editTextDialog({PdfTextObject? initial}) async {
@@ -921,6 +1097,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       );
       await _history.add(result);
       _session.discard();
+      await _imageAssets.dispose();
       if (mounted) context.push('/pdf-result', extra: result);
     } catch (error) {
       if (mounted) {
@@ -945,6 +1122,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     _textSearch.dispose();
     _history.close();
     _service.dispose();
+    _imageAssets.dispose();
     super.dispose();
   }
 
@@ -1032,6 +1210,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                   !_busy &&
                                   !_viewerFailed;
                               final textObjects = _session.textObjects
+                                  .where((object) =>
+                                      object.pageNumber == page.pageNumber)
+                                  .toList();
+                              final imageObjects = _session.imageObjects
                                   .where((object) =>
                                       object.pageNumber == page.pageNumber)
                                   .toList();
@@ -1144,8 +1326,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                               _selectedTextObjectId ==
                                                   object.id)
                                             Positioned(
-                                              right: -10,
-                                              bottom: -10,
+                                              right: 2,
+                                              bottom: 2,
                                               child: GestureDetector(
                                                 behavior:
                                                     HitTestBehavior.opaque,
@@ -1191,6 +1373,136 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                       ),
                                     ),
                                   ),
+                                for (final object in imageObjects)
+                                  Positioned(
+                                    left: PdfPoint(
+                                            object.x * page.width,
+                                            (object.y + object.height) *
+                                                page.height)
+                                        .toOffset(
+                                            page: page,
+                                            scaledPageSize: pageRect.size)
+                                        .dx,
+                                    top: PdfPoint(
+                                            object.x * page.width,
+                                            (object.y + object.height) *
+                                                page.height)
+                                        .toOffset(
+                                            page: page,
+                                            scaledPageSize: pageRect.size)
+                                        .dy,
+                                    width: object.width * pageRect.width,
+                                    height: object.height * pageRect.height,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.translucent,
+                                      onTap: _tool.selectsObjects
+                                          ? () => setState(() {
+                                                _selectedImageObjectId =
+                                                    object.id;
+                                                _selectedTextObjectId = null;
+                                                _currentPage =
+                                                    object.pageNumber;
+                                              })
+                                          : null,
+                                      onPanStart: _tool.selectsObjects && !_busy
+                                          ? (_) {
+                                              setState(() {
+                                                _selectedImageObjectId =
+                                                    object.id;
+                                                _selectedTextObjectId = null;
+                                                _resizingTextObject = false;
+                                                _session.beginImageEdit();
+                                              });
+                                            }
+                                          : null,
+                                      onPanUpdate:
+                                          _tool.selectsObjects && !_busy
+                                              ? (details) => _moveImageObject(
+                                                  object.id,
+                                                  details.delta,
+                                                  page,
+                                                  pageRect.size,
+                                                  resize: _resizingTextObject)
+                                              : null,
+                                      onPanEnd: _tool.selectsObjects
+                                          ? (_) => setState(
+                                              () => _resizingTextObject = false)
+                                          : null,
+                                      child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            Positioned.fill(
+                                                child: Opacity(
+                                                    opacity: object.opacity,
+                                                    child: Image.file(
+                                                        File(object.assetPath),
+                                                        fit: BoxFit.fill,
+                                                        errorBuilder: (_, __,
+                                                                ___) =>
+                                                            const Icon(Icons
+                                                                .broken_image_outlined)))),
+                                            if (_tool.selectsObjects &&
+                                                _selectedImageObjectId ==
+                                                    object.id)
+                                              Positioned.fill(
+                                                  child: DecoratedBox(
+                                                      decoration: BoxDecoration(
+                                                          border: Border.all(
+                                                              color: Theme.of(
+                                                                      context)
+                                                                  .colorScheme
+                                                                  .primary,
+                                                              width: 1.5)))),
+                                            if (_tool.selectsObjects &&
+                                                _selectedImageObjectId ==
+                                                    object.id)
+                                              Positioned(
+                                                  right: 2,
+                                                  bottom: 2,
+                                                  child: GestureDetector(
+                                                    behavior:
+                                                        HitTestBehavior.opaque,
+                                                    onPanStart: _busy
+                                                        ? null
+                                                        : (_) {
+                                                            _resizingTextObject =
+                                                                true;
+                                                            _session
+                                                                .beginImageEdit();
+                                                          },
+                                                    onPanUpdate: _busy
+                                                        ? null
+                                                        : (details) =>
+                                                            _moveImageObject(
+                                                                object.id,
+                                                                details.delta,
+                                                                page,
+                                                                pageRect.size,
+                                                                resize: true),
+                                                    onPanEnd: (_) => setState(
+                                                        () =>
+                                                            _resizingTextObject =
+                                                                false),
+                                                    child: Container(
+                                                        width: 20,
+                                                        height: 20,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                                color: Theme.of(
+                                                                        context)
+                                                                    .colorScheme
+                                                                    .primary,
+                                                                shape: BoxShape
+                                                                    .circle),
+                                                        child: const Icon(
+                                                            Icons.open_in_full,
+                                                            size: 12,
+                                                            color:
+                                                                Colors.white)),
+                                                  )),
+                                          ]),
+                                    ),
+                                  ),
                                 Positioned.fill(
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.translucent,
@@ -1199,7 +1511,12 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                             details.localPosition,
                                             page,
                                             pageRect.size)
-                                        : null,
+                                        : _tool == PdfEditorMode.placeImage
+                                            ? (details) => _placeImage(
+                                                details.localPosition,
+                                                page,
+                                                pageRect.size)
+                                            : null,
                                     onPanStart: !interactive
                                         ? null
                                         : (details) => _start(
@@ -1309,6 +1626,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                     onPressed:
                         _busy || _input == null ? null : _beginTextPlacement,
                     icon: const Icon(Icons.add_comment_outlined)),
+                IconButton(
+                    tooltip: 'Insert image',
+                    onPressed: _busy || _input == null ? null : _insertImage,
+                    icon: const Icon(Icons.add_photo_alternate_outlined)),
                 if (_selectedTextObjectId != null)
                   IconButton(
                     tooltip: 'Edit selected text',
@@ -1319,6 +1640,12 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   IconButton(
                     tooltip: 'Delete selected text',
                     onPressed: _busy ? null : _deleteSelectedText,
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                if (_selectedImageObjectId != null)
+                  IconButton(
+                    tooltip: 'Delete selected image',
+                    onPressed: _busy ? null : _deleteSelectedImage,
                     icon: const Icon(Icons.delete_outline),
                   ),
                 if (_session.textObjects
@@ -1343,13 +1670,13 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                     tooltip: 'Undo',
                     onPressed: _busy || !_session.canUndo
                         ? null
-                        : () => setState(() => _session.undo()),
+                        : () => setState(_undoEdit),
                     icon: const Icon(Icons.undo)),
                 IconButton(
                     tooltip: 'Redo',
                     onPressed: _busy || !_session.canRedo
                         ? null
-                        : () => setState(() => _session.redo()),
+                        : () => setState(_redoEdit),
                     icon: const Icon(Icons.redo)),
                 IconButton(
                     tooltip: 'Clear current page',
@@ -1371,6 +1698,42 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   onPressed: _busy ? null : () => _zoomBy(1.25),
                   icon: const Icon(Icons.zoom_in)),
             ]),
+          if (_selectedImageObjectId != null)
+            Builder(builder: (context) {
+              final image = _session.imageById(_selectedImageObjectId!);
+              if (image == null) return const SizedBox.shrink();
+              return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.aspect_ratio, size: 18),
+                    const SizedBox(width: 4),
+                    Text(
+                        'Aspect locked • ${image.aspectRatio.toStringAsFixed(2)}'),
+                    const SizedBox(width: 12),
+                    const Text('Opacity'),
+                    SizedBox(
+                        width: 150,
+                        child: Slider(
+                          min: 0.1,
+                          max: 1,
+                          divisions: 9,
+                          value: image.opacity,
+                          label: '${(image.opacity * 100).round()}%',
+                          onChangeStart:
+                              _busy ? null : (_) => _session.beginImageEdit(),
+                          onChanged: _busy
+                              ? null
+                              : (value) => setState(() => _session.updateImage(
+                                  image.copyWith(opacity: value),
+                                  recordUndo: false)),
+                        )),
+                    Text('${(image.opacity * 100).round()}%'),
+                  ]);
+            }),
+          if (_tool == PdfEditorMode.placeImage)
+            const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('Tap a page to place the image.')),
           if (_tool.capturesDrawing)
             Wrap(
               alignment: WrapAlignment.center,
@@ -1466,7 +1829,9 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       );
 
   int get _pendingObjectCount =>
-      _session.strokes.length + _session.textObjects.length;
+      _session.strokes.length +
+      _session.textObjects.length +
+      _session.imageObjects.length;
 
   Widget _selectionPanel(BuildContext context) {
     if (_selectedText == null || _selectedText!.isEmpty) {

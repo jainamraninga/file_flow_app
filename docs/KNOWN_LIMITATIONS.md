@@ -3,7 +3,7 @@
 ## Phase 6D visual text addition (2026-12-04)
 
 - Added text persists as a raster-backed Stamp annotation, not selectable/searchable text, vector page content, or a FreeText annotation. It cannot be edited as text after export.
-- Current controls support text entry, page-tap placement, undo/redo, and deleting the last text object on the active page. Rich style editing, move/resize/rotate, image insertion, watermarks and numbering are not available.
+- The current editor adds styled visual text with page-tap placement and shared undo/redo. Text object editing/movement/resize is available on the Phase 6D feature branch; arbitrary object rotation remains unavailable. Image insertion is implemented on that branch but still has unverified runtime cases; watermarks and numbering are unavailable.
 - Text rendering uses Flutter's local font fallback. Hindi/Gujarati rendering has not been checked. Rotated-page and mixed-size page placement has not been visually accepted.
 - Multi-line selection in the earlier Select Text tool was attempted on release but did not expand beyond a word; it remains unverified. See `PHASE_6D_IMPLEMENTATION.md`.
 
@@ -39,6 +39,14 @@
 - Text layout depends on Flutter/platform fonts. Hindi, Gujarati, emoji and other symbol/script shaping require visual device checks and are not guaranteed. Long text may clip if the selected bounds are too small.
 - Text-object rotation is deferred because the current image-stamp API does not expose a verified appearance transform. Structural stamp output and stored page rotation are covered at page rotations 0/90/180/270; visual preview-to-export alignment on rotated pages must not be claimed unless the release device comparison is performed.
 - Select Object mode disables direct viewer pan/zoom gestures while active. Users can switch to Pan and Zoom mode or use the zoom controls. The object selection workflow only targets pending FileFlow text objects, not pre-existing PDF text or annotations.
+
+## Phase 6D.3 image insertion (2026-12-04)
+
+- Local PNG/JPEG image import, preview, page placement, selection, movement, aspect-locked resize, opacity, delete, undo/redo and new-file Stamp export are implemented on `feature/phase-6a-pdf-editor`. Image bytes are copied into a session-owned temporary directory; undo snapshots contain only a path and small metadata. Assets are removed when the session closes or a successful export completes.
+- Validation limits are 12 MiB per compressed file, 8 megapixels per image, 48 MiB combined imported bytes, and a conservative 64 MiB estimate for cumulative decoded RGBA pixel data. Format and dimensions are inspected before full decode. Oversized images are rejected; automatic downsampling is not implemented. This estimate does not measure transient native/PDFium peak memory.
+- EXIF-oriented JPEGs are normalized to pixel orientation through the existing `image` package; this requires decoding and re-encoding that JPEG at quality 95. That path was not device-tested. PNG alpha bytes are preserved in the imported asset, and `pdf_manipulator`'s image-stamp writer documents PNG soft-mask support, but pixel-level transparency in Android PDFium output was not manually verified.
+- Images are visual PDF Stamp annotations with opacity. They do not become editable original page images. Rotation and replacement are not offered. The image overlay is painted above pending text, which defines image as the topmost selectable object in overlap; cross-type stack reordering is not offered. Rotated/mixed-size page alignment, JPEG Android picker/import/export, malformed and oversized Android picker cases, multi-image stress, and process memory sampling remain unverified.
+- A final offline ARM64 release interaction added a local PNG, changed opacity, moved the object, exported and reopened a mixed text/drawing/image document in PDFium, saved through Android SAF, opened the share sheet, and showed one new Edit PDF history row. The image resize gesture was attempted but no size change was observed; automated geometry tests pass, but device resize acceptance is still open. The source SHA-256 remained unchanged.
 
 Phase 5 Office conversion work is deferred. No Office conversion engine experiment is active.
 

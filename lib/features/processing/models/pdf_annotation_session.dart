@@ -89,12 +89,60 @@ class PdfTextObject {
       );
 }
 
+/// A pending image-backed PDF Stamp. [assetPath] points to a session-owned
+/// temporary copy; snapshots retain only this path and small metadata.
+class PdfImageObject {
+  const PdfImageObject({
+    required this.id,
+    required this.pageNumber,
+    required this.assetPath,
+    required this.pixelWidth,
+    required this.pixelHeight,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    this.opacity = 1,
+    this.rotation = 0,
+  });
+
+  final String id;
+  final int pageNumber;
+  final String assetPath;
+  final int pixelWidth, pixelHeight;
+  final double x, y, width, height;
+  final double opacity, rotation;
+  double get aspectRatio => pixelWidth / pixelHeight;
+
+  PdfImageObject copyWith(
+          {double? x,
+          double? y,
+          double? width,
+          double? height,
+          double? opacity,
+          double? rotation}) =>
+      PdfImageObject(
+        id: id,
+        pageNumber: pageNumber,
+        assetPath: assetPath,
+        pixelWidth: pixelWidth,
+        pixelHeight: pixelHeight,
+        x: x ?? this.x,
+        y: y ?? this.y,
+        width: width ?? this.width,
+        height: height ?? this.height,
+        opacity: opacity ?? this.opacity,
+        rotation: rotation ?? this.rotation,
+      );
+}
+
 enum PdfTextAlignment { left, center, right }
 
 class _AnnotationState {
-  const _AnnotationState(this.strokes, this.textObjects);
+  const _AnnotationState(this.strokes, this.textObjects, this.imageObjects);
   final List<PdfFreehandStroke> strokes;
   final List<PdfTextObject> textObjects;
+  final List<PdfImageObject> imageObjects;
 }
 
 /// Per-document pending-object history. Undo and redo restore mixed edits.
@@ -104,20 +152,26 @@ class PdfAnnotationSession {
   final int historyLimit;
   final List<PdfFreehandStroke> _strokes = [];
   final List<PdfTextObject> _textObjects = [];
+  final List<PdfImageObject> _imageObjects = [];
   final Queue<_AnnotationState> _undo = Queue();
   final Queue<_AnnotationState> _redo = Queue();
 
   List<PdfFreehandStroke> get strokes => List.unmodifiable(_strokes);
   List<PdfTextObject> get textObjects => List.unmodifiable(_textObjects);
+  List<PdfImageObject> get imageObjects => List.unmodifiable(_imageObjects);
   List<PdfFreehandStroke> strokesOnPage(int pageNumber) => List.unmodifiable(
       _strokes.where((stroke) => stroke.pageNumber == pageNumber));
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
-  bool get hasPendingChanges => _strokes.isNotEmpty || _textObjects.isNotEmpty;
+  bool get hasPendingChanges =>
+      _strokes.isNotEmpty ||
+      _textObjects.isNotEmpty ||
+      _imageObjects.isNotEmpty;
 
   void discard() {
     _strokes.clear();
     _textObjects.clear();
+    _imageObjects.clear();
     _undo.clear();
     _redo.clear();
   }
@@ -134,6 +188,78 @@ class PdfAnnotationSession {
     _textObjects.add(object);
     _redo.clear();
     return true;
+  }
+
+  bool addImage(PdfImageObject object) {
+    if (_imageObjects.length >= 50 ||
+        object.pixelWidth <= 0 ||
+        object.pixelHeight <= 0 ||
+        object.pageNumber < 1 ||
+        object.x < 0 ||
+        object.y < 0 ||
+        object.width <= 0 ||
+        object.height <= 0 ||
+        object.x + object.width > 1 ||
+        object.y + object.height > 1 ||
+        object.opacity < 0 ||
+        object.opacity > 1) {
+      return false;
+    }
+    _recordUndo();
+    _imageObjects.add(object);
+    _redo.clear();
+    return true;
+  }
+
+  PdfImageObject? imageById(String id) {
+    for (final object in _imageObjects) {
+      if (object.id == id) return object;
+    }
+    return null;
+  }
+
+  bool updateImage(PdfImageObject object, {bool recordUndo = true}) {
+    final index = _imageObjects.indexWhere((item) => item.id == object.id);
+    if (index < 0 ||
+        object.pageNumber != _imageObjects[index].pageNumber ||
+        object.x < 0 ||
+        object.y < 0 ||
+        object.width <= 0 ||
+        object.height <= 0 ||
+        object.x + object.width > 1 ||
+        object.y + object.height > 1 ||
+        object.opacity < 0 ||
+        object.opacity > 1) {
+      return false;
+    }
+    if (recordUndo) _recordUndo();
+    _imageObjects[index] = object;
+    if (recordUndo) _redo.clear();
+    return true;
+  }
+
+  bool removeImage(String id) {
+    final index = _imageObjects.indexWhere((item) => item.id == id);
+    if (index < 0) return false;
+    _recordUndo();
+    _imageObjects.removeAt(index);
+    _redo.clear();
+    return true;
+  }
+
+  String? hitTestImage(
+      {required int pageNumber, required PdfNormalizedPoint point}) {
+    for (var i = _imageObjects.length - 1; i >= 0; i--) {
+      final o = _imageObjects[i];
+      if (o.pageNumber == pageNumber &&
+          point.x >= o.x &&
+          point.x <= o.x + o.width &&
+          point.y >= o.y &&
+          point.y <= o.y + o.height) {
+        return o.id;
+      }
+    }
+    return null;
   }
 
   bool removeText(String id) {
@@ -172,6 +298,11 @@ class PdfAnnotationSession {
   /// Starts one logical gesture action; subsequent live updates stay in that
   /// snapshot and do not grow history per pointer event.
   void beginTextEdit() {
+    _recordUndo();
+    _redo.clear();
+  }
+
+  void beginImageEdit() {
     _recordUndo();
     _redo.clear();
   }
@@ -298,6 +429,7 @@ class PdfAnnotationSession {
   _AnnotationState _snapshot() => _AnnotationState(
         List.unmodifiable(_strokes),
         List.unmodifiable(_textObjects),
+        List.unmodifiable(_imageObjects),
       );
 
   void _restore(_AnnotationState state) {
@@ -307,6 +439,9 @@ class PdfAnnotationSession {
     _textObjects
       ..clear()
       ..addAll(state.textObjects);
+    _imageObjects
+      ..clear()
+      ..addAll(state.imageObjects);
   }
 
   double _distance(double x1, double y1, double x2, double y2) =>
