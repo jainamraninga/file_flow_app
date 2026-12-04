@@ -32,6 +32,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   final _history = ConversionHistoryRepository();
   DocumentInput? _input;
   PdfFreehandStroke? _draft;
+  String? _textToPlace;
   PdfNormalizedPoint? _lastEraserPoint;
   PdfEditorMode _tool = PdfEditorMode.pen;
   Color _penColor = Colors.red;
@@ -254,11 +255,79 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     setState(() {
       _tool = tool;
       _draft = null;
+      if (tool != PdfEditorMode.placeText) _textToPlace = null;
       _lastEraserPoint = null;
       _selectedText = null;
       _textStatusPage = null;
     });
     if (tool == PdfEditorMode.selectText) _checkCurrentPageText();
+  }
+
+  Future<void> _beginTextPlacement() async {
+    if (_busy) return;
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add visual text'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 5,
+          maxLength: 500,
+          decoration: const InputDecoration(
+            labelText: 'Text',
+            helperText:
+                'The added text will be a visual stamp, not selectable PDF text.',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: const Text('Place text')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || value.isEmpty || !mounted) return;
+    setState(() {
+      _textToPlace = value;
+      _tool = PdfEditorMode.placeText;
+      _draft = null;
+      _selectedText = null;
+    });
+  }
+
+  void _placeText(Offset local, PdfPage page, Size pageSize) {
+    final text = _textToPlace;
+    if (text == null) return;
+    final point = _point(local, page, pageSize);
+    final maxWidth = (1 - point.x).clamp(0.02, 0.55).toDouble();
+    final height = 0.12.clamp(0.02, point.y.clamp(0.02, 1.0)).toDouble();
+    final added = _session.addText(PdfTextObject(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      pageNumber: page.pageNumber,
+      text: text,
+      x: point.x,
+      y: point.y - height,
+      width: maxWidth,
+      height: height,
+    ));
+    if (!added) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content:
+              Text('A document can contain up to 100 pending text objects.')));
+      return;
+    }
+    setState(() {
+      _currentPage = page.pageNumber;
+      _textToPlace = null;
+      _tool = PdfEditorMode.pan;
+    });
   }
 
   void _onTextSelectionChanged(PdfTextSelection selection) {
@@ -340,9 +409,9 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     final discard = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Discard pending marks?'),
+        title: const Text('Discard pending edits?'),
         content: const Text(
-            'Your unsaved drawing changes will be discarded. The original PDF remains unchanged.'),
+            'Your unsaved drawing and text additions will be discarded. The original PDF remains unchanged.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -683,10 +752,71 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                   !_tool.selectsText &&
                                   !_busy &&
                                   !_viewerFailed;
+                              final textObjects = _session.textObjects
+                                  .where((object) =>
+                                      object.pageNumber == page.pageNumber)
+                                  .toList();
                               return [
+                                for (final object in textObjects)
+                                  Positioned(
+                                    left: PdfPoint(
+                                            object.x * page.width,
+                                            (object.y + object.height) *
+                                                page.height)
+                                        .toOffset(
+                                            page: page,
+                                            scaledPageSize: pageRect.size)
+                                        .dx,
+                                    top: PdfPoint(
+                                            object.x * page.width,
+                                            (object.y + object.height) *
+                                                page.height)
+                                        .toOffset(
+                                            page: page,
+                                            scaledPageSize: pageRect.size)
+                                        .dy,
+                                    width: object.width * pageRect.width,
+                                    height: object.height * pageRect.height,
+                                    child: IgnorePointer(
+                                      child: Opacity(
+                                        opacity: object.opacity,
+                                        child: Text(
+                                          object.text,
+                                          maxLines: null,
+                                          textAlign: switch (object.alignment) {
+                                            PdfTextAlignment.left =>
+                                              TextAlign.left,
+                                            PdfTextAlignment.center =>
+                                              TextAlign.center,
+                                            PdfTextAlignment.right =>
+                                              TextAlign.right,
+                                          },
+                                          style: TextStyle(
+                                            color:
+                                                Color(object.color.toARGB32()),
+                                            fontSize: object.fontSize *
+                                                pageRect.height /
+                                                page.height,
+                                            fontWeight: object.bold
+                                                ? FontWeight.bold
+                                                : FontWeight.normal,
+                                            fontStyle: object.italic
+                                                ? FontStyle.italic
+                                                : FontStyle.normal,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 Positioned.fill(
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.translucent,
+                                    onTapDown: _tool == PdfEditorMode.placeText
+                                        ? (details) => _placeText(
+                                            details.localPosition,
+                                            page,
+                                            pageRect.size)
+                                        : null,
                                     onPanStart: !interactive
                                         ? null
                                         : (details) => _start(
@@ -790,6 +920,29 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                 _toolButton(
                     PdfEditorMode.selectText, Icons.text_fields, 'Select text'),
                 IconButton(
+                    tooltip: 'Add text',
+                    onPressed:
+                        _busy || _input == null ? null : _beginTextPlacement,
+                    icon: const Icon(Icons.add_comment_outlined)),
+                if (_session.textObjects
+                    .any((object) => object.pageNumber == _currentPage))
+                  IconButton(
+                    tooltip: 'Delete last text on page',
+                    onPressed: _busy
+                        ? null
+                        : () {
+                            final objects = _session.textObjects
+                                .where((object) =>
+                                    object.pageNumber == _currentPage)
+                                .toList();
+                            if (objects.isNotEmpty) {
+                              setState(
+                                  () => _session.removeText(objects.last.id));
+                            }
+                          },
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                IconButton(
                     tooltip: 'Undo',
                     onPressed: _busy || !_session.canUndo
                         ? null
@@ -882,7 +1035,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                  'Page $_currentPage  •  ${_session.strokes.length} pending marks',
+                  'Page $_currentPage  •  $_pendingObjectCount pending '
+                  '${_pendingObjectCount == 1 ? 'object' : 'objects'}',
                   style: Theme.of(context).textTheme.labelMedium),
               const SizedBox(width: 8),
               Icon(Icons.info_outline,
@@ -913,6 +1067,9 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
               : null,
         ),
       );
+
+  int get _pendingObjectCount =>
+      _session.strokes.length + _session.textObjects.length;
 
   Widget _selectionPanel(BuildContext context) {
     if (_selectedText == null || _selectedText!.isEmpty) {

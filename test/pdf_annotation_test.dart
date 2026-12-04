@@ -65,6 +65,32 @@ void main() {
     expect(session.strokes, [first, second]);
   });
 
+  test('mixed stroke and text actions share undo and redo history', () {
+    final session = PdfAnnotationSession();
+    const stroke = PdfFreehandStroke(
+        pageNumber: 1, points: [PdfNormalizedPoint(0.1, 0.2)]);
+    const text = PdfTextObject(
+      id: 'stable-text-id',
+      pageNumber: 2,
+      text: 'hello',
+      x: 0.2,
+      y: 0.3,
+      width: 0.4,
+      height: 0.1,
+    );
+    session.add(stroke);
+    session.addText(text);
+    expect(session.undo(), isTrue);
+    expect(session.textObjects, isEmpty);
+    expect(session.strokes, [stroke]);
+    expect(session.redo(), isTrue);
+    expect(session.textObjects, [text]);
+    expect(session.removeText(text.id), isTrue);
+    expect(session.textObjects, isEmpty);
+    expect(session.undo(), isTrue);
+    expect(session.textObjects, [text]);
+  });
+
   test('preflight rejects empty and malformed inputs with friendly errors',
       () async {
     final empty = File('${root.path}/empty.pdf')..createSync();
@@ -207,6 +233,43 @@ void main() {
           annotations
               .where((item) => item.subtype == PdfAnnotationSubtype.stamp),
           hasLength(2));
+      expect((await output.pageInfo()).single.width, closeTo(595, 1));
+    } finally {
+      await output.dispose();
+      await check.dispose();
+    }
+  });
+
+  test('exports a visual text stamp while preserving source text and bytes',
+      () async {
+    final original = await source.readAsBytes();
+    final session = PdfAnnotationSession()
+      ..addText(const PdfTextObject(
+        id: 'export-text',
+        pageNumber: 1,
+        text: 'Visual note',
+        x: .1,
+        y: .2,
+        width: .5,
+        height: .12,
+        fontSize: 18,
+      ));
+    final result = await service.export(
+      input: DocumentInput(
+          path: source.path, name: 'source.pdf', size: source.lengthSync()),
+      session: session,
+      operationId: 'text-stamp-test',
+    );
+
+    expect(await source.readAsBytes(), original);
+    final check = Pdf();
+    final output = await check.open(PdfFile(File(result.outputPath)));
+    try {
+      expect(await output.text(), contains('SELECTABLE_ANNOTATION_TEXT'));
+      expect(
+          (await output.annotations(0))
+              .where((item) => item.subtype == PdfAnnotationSubtype.stamp),
+          hasLength(1));
       expect((await output.pageInfo()).single.width, closeTo(595, 1));
     } finally {
       await output.dispose();

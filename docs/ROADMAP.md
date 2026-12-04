@@ -5,13 +5,13 @@
 3. PDF organization: structural editing is implemented. Insert Pages and exact-position moves pass targeted Android checks; drag reordering is disabled above 50 pages because long-distance placement was unreliable. Prior synthetic organizer measurements remain in `PDF_ORGANIZER_STRESS_TESTS.md`.
 4. PDF analysis/compression/metadata/flattening and batch compression: complete for the approved bounded Phase 4 scope on the existing engine; merged to `main`. Undeveloped edge cases and untested matrices remain listed in `PHASE_4_READINESS.md`, `COMPRESSION_BENCHMARKS.md`, and `KNOWN_LIMITATIONS.md`.
 5. Office conversion development is deferred; no Office engine experiment or implementation is active.
-6. PDF annotations and editing: Phase 6A freehand foundation and the bounded Phase 6B drawing vertical slice are implemented on `feature/phase-6a-pdf-editor`. Phase 6C.1 adds pdfrx text selection/copy and safer PDF loading errors on that feature branch. Native text markup on existing pages remains deferred because the current writer API cannot persist it. No visual Stamp fallback is enabled.
+6. PDF annotations and editing: Phase 6A/6B freehand drawing and Phase 6C.1 text selection/copy are implemented on `feature/phase-6a-pdf-editor`. The bounded Phase 6D slice adds visual text as a raster-backed Stamp annotation. Image insertion, full object manipulation, watermarks, numbering, and native text markup are not implemented.
 7. PDF security and metadata tools.
 8. Scanning and OCR.
 9. Optional local AI.
 10. Release hardening, performance, accessibility, and broader device validation.
 
-Repair PDF is deferred. Permanent qpdf integration is deferred and remains isolated on the experiment branch. Phase 4 is complete for its bounded approved scope; Phase 5 Office conversion work is deferred. Phase 6C.1 is limited to text selection/copy and loading reliability; text markup persistence is deferred. Phase 6D and later editor features have not started.
+Repair PDF is deferred. Permanent qpdf integration is deferred and remains isolated on the experiment branch. Phase 4 is complete for its bounded approved scope; Phase 5 Office conversion work is deferred. Phase 6D is in progress on the feature branch with a visual text Stamp slice; see `PHASE_6D_IMPLEMENTATION.md` for exact limitations and validation. Do not merge to `main` or start Phase 6E without approval.
 
 ## Phase 4G status (2026-12-02)
 

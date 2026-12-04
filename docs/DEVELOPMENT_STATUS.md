@@ -1,5 +1,9 @@
 # Development status
 
+## Phase 6D bounded visual text slice (2026-12-04)
+
+On `feature/phase-6a-pdf-editor`, a pending text object can be added at a tapped location and exported as a raster-backed PDF Stamp annotation. Stroke/text insertion and text deletion share undo/redo snapshots. Focused tests, full parallel and serial tests (64 each), and `flutter analyze` passed. No dependencies were added. The text is not selectable/searchable PDF text. Image insertion, object transforms, watermarks and page numbers are unimplemented; Hindi/Gujarati rendering remains unverified. An offline ARM64 release check observed a selected word, Clear action, unchanged History count after copying, and PDFium rendering of the visual text stamp. Multi-line selection did not expand beyond a word and remains unverified. See `PHASE_6D_IMPLEMENTATION.md` for build results and unexecuted checks. No merge to `main` has occurred.
+
 ## Phase 6B bounded vertical slice (2026-12-04)
 
 Phase 6B's bounded freehand drawing vertical slice is implemented on `feature/phase-6a-pdf-editor`, based on Phase 6A commit `2a8d019231c5c3b621ba063783dc7a125c030306`. Production `main` is unchanged. It adds per-stroke style, Pen/Erase/Pan modes, page-scoped pending-stroke erase and clear, undo/redo, unsaved-change confirmation, and output validation. Existing Stamp, highlight, link, form-field, and rotated-page retention passes a generated automated fixture. Final validation passed: dependency resolution, formatting (63 files), analysis, 56 parallel and serial tests, debug build, and split ARMv7/ARM64/x86_64 release builds. Offline ARM64 emulator acceptance verified rotated-page drawing and alignment, PDFium preview, document-picker save, one history entry, and unchanged input hash. See `PHASE_6B_IMPLEMENTATION.md` for test scope and unexecuted checks. No merge to `main` has occurred.

@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:pdf_manipulator/io.dart';
@@ -93,8 +95,8 @@ class PdfAnnotationService {
   }) async {
     final token = cancellation ?? CancellationToken();
     token.throwIfCancelled();
-    if (session.strokes.isEmpty) {
-      throw const ProcessingFailure('Draw at least one stroke before saving.');
+    if (!session.hasPendingChanges) {
+      throw const ProcessingFailure('Add content before saving.');
     }
     final source = File(input.path);
     if (!await source.exists()) {
@@ -159,6 +161,26 @@ class PdfAnnotationService {
           stroke.pageNumber < 1 || stroke.pageNumber > pages.length)) {
         throw const ProcessingFailure('A stroke refers to an invalid page.');
       }
+      if (session.textObjects.any((object) =>
+          object.pageNumber < 1 ||
+          object.pageNumber > pages.length ||
+          object.text.trim().isEmpty ||
+          object.text.length > 500 ||
+          object.width <= 0 ||
+          object.height <= 0 ||
+          object.width * pages[object.pageNumber - 1].width > 1365 ||
+          object.height * pages[object.pageNumber - 1].height > 1365 ||
+          object.fontSize <= 0 ||
+          object.fontSize > 144 ||
+          object.opacity < 0 ||
+          object.opacity > 1 ||
+          object.rotation != 0 ||
+          object.x < 0 ||
+          object.y < 0 ||
+          object.x + object.width > 1 ||
+          object.y + object.height > 1)) {
+        throw const ProcessingFailure('A text object has invalid page bounds.');
+      }
       final task = _pdf.rewrite(PdfFile(source), sink, (editor) async {
         for (var index = 0; index < session.strokes.length; index++) {
           token.throwIfCancelled();
@@ -169,6 +191,22 @@ class PdfAnnotationService {
             MemorySource(boundsAndBytes.$2),
             bounds: boundsAndBytes.$1,
             pages: PdfPages.single(stroke.pageNumber - 1),
+          );
+        }
+        for (final object in session.textObjects) {
+          token.throwIfCancelled();
+          final info = pages[object.pageNumber - 1];
+          final bounds = PdfRect(
+            x: object.x * info.width,
+            y: object.y * info.height,
+            width: object.width * info.width,
+            height: object.height * info.height,
+          );
+          await editor.addImageStamp(
+            MemorySource(await _renderText(object, bounds)),
+            bounds: bounds,
+            pages: PdfPages.single(object.pageNumber - 1),
+            opacity: object.opacity,
           );
         }
       });
@@ -201,8 +239,11 @@ class PdfAnnotationService {
           final original = originalAnnotations[page] ?? const [];
           final actual = await check.annotations(page);
           final addedStamps = session.strokes
-              .where((stroke) => stroke.pageNumber == page + 1)
-              .length;
+                  .where((stroke) => stroke.pageNumber == page + 1)
+                  .length +
+              session.textObjects
+                  .where((object) => object.pageNumber == page + 1)
+                  .length;
           final expectedStampCount = original
                   .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
                   .length +
@@ -352,6 +393,44 @@ class PdfAnnotationService {
       PdfRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY),
       Uint8List.fromList(img.encodePng(canvas)),
     );
+  }
+
+  Future<Uint8List> _renderText(PdfTextObject object, PdfRect bounds) async {
+    const pixelsPerPoint = 3.0;
+    final width = (bounds.width * pixelsPerPoint).ceil().clamp(1, 4096);
+    final height = (bounds.height * pixelsPerPoint).ceil().clamp(1, 4096);
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    final alignment = switch (object.alignment) {
+      PdfTextAlignment.left => TextAlign.left,
+      PdfTextAlignment.center => TextAlign.center,
+      PdfTextAlignment.right => TextAlign.right,
+    };
+    final painter = TextPainter(
+      text: TextSpan(
+        text: object.text,
+        style: TextStyle(
+          color: object.color,
+          fontSize: object.fontSize * pixelsPerPoint,
+          fontWeight: object.bold ? FontWeight.bold : FontWeight.normal,
+          fontStyle: object.italic ? FontStyle.italic : FontStyle.normal,
+        ),
+      ),
+      textAlign: alignment,
+      textDirection: TextDirection.ltr,
+      maxLines: null,
+    )..layout(maxWidth: width.toDouble());
+    painter.paint(canvas, Offset.zero);
+    final image = await recorder.endRecording().toImage(width, height);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) {
+        throw const ProcessingFailure('Could not render the text object.');
+      }
+      return data.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
   }
 
   bool _sameMultiset<T>(List<T> first, List<T> second) {

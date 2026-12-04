@@ -1,5 +1,12 @@
 # Known limitations
 
+## Phase 6D visual text addition (2026-12-04)
+
+- Added text persists as a raster-backed Stamp annotation, not selectable/searchable text, vector page content, or a FreeText annotation. It cannot be edited as text after export.
+- Current controls support text entry, page-tap placement, undo/redo, and deleting the last text object on the active page. Rich style editing, move/resize/rotate, image insertion, watermarks and numbering are not available.
+- Text rendering uses Flutter's local font fallback. Hindi/Gujarati rendering has not been checked. Rotated-page and mixed-size page placement has not been visually accepted.
+- Multi-line selection in the earlier Select Text tool was attempted on release but did not expand beyond a word; it remains unverified. See `PHASE_6D_IMPLEMENTATION.md`.
+
 ## Phase 6B drawing editor (2026-12-04)
 
 - Freehand marks are raster-backed `/Stamp` annotations. Color, width, and opacity are captured per stroke; the strokes do not become editable vector Ink or semantic highlight, underline, or strikeout annotations.

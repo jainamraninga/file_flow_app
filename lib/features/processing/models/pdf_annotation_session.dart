@@ -26,51 +26,105 @@ class PdfFreehandStroke {
   final double opacity;
 }
 
-/// Per-document stroke history. Undo and redo operate on whole strokes.
+/// A pending visual text object in normalized, unrotated page coordinates.
+/// It is raster-backed when exported and will not be selectable PDF text.
+class PdfTextObject {
+  const PdfTextObject({
+    required this.id,
+    required this.pageNumber,
+    required this.text,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    this.fontSize = 18,
+    this.color = const ui.Color(0xff202124),
+    this.opacity = 1,
+    this.rotation = 0,
+    this.bold = false,
+    this.italic = false,
+    this.alignment = PdfTextAlignment.left,
+  });
+
+  final String id;
+  final int pageNumber;
+  final String text;
+  final double x, y, width, height;
+  final double fontSize, opacity;
+  final ui.Color color;
+  final double rotation;
+  final bool bold, italic;
+  final PdfTextAlignment alignment;
+}
+
+enum PdfTextAlignment { left, center, right }
+
+class _AnnotationState {
+  const _AnnotationState(this.strokes, this.textObjects);
+  final List<PdfFreehandStroke> strokes;
+  final List<PdfTextObject> textObjects;
+}
+
+/// Per-document pending-object history. Undo and redo restore mixed edits.
 class PdfAnnotationSession {
   PdfAnnotationSession({this.historyLimit = 100});
 
   final int historyLimit;
   final List<PdfFreehandStroke> _strokes = [];
-  final Queue<List<PdfFreehandStroke>> _undo = Queue();
-  final Queue<List<PdfFreehandStroke>> _redo = Queue();
+  final List<PdfTextObject> _textObjects = [];
+  final Queue<_AnnotationState> _undo = Queue();
+  final Queue<_AnnotationState> _redo = Queue();
 
   List<PdfFreehandStroke> get strokes => List.unmodifiable(_strokes);
+  List<PdfTextObject> get textObjects => List.unmodifiable(_textObjects);
   List<PdfFreehandStroke> strokesOnPage(int pageNumber) => List.unmodifiable(
       _strokes.where((stroke) => stroke.pageNumber == pageNumber));
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
-  bool get hasPendingChanges => _strokes.isNotEmpty;
+  bool get hasPendingChanges => _strokes.isNotEmpty || _textObjects.isNotEmpty;
 
   void discard() {
     _strokes.clear();
+    _textObjects.clear();
     _undo.clear();
     _redo.clear();
   }
 
   void add(PdfFreehandStroke stroke) {
-    _undo.addLast(List.of(_strokes));
-    if (_undo.length > historyLimit) _undo.removeFirst();
+    _recordUndo();
     _strokes.add(stroke);
     _redo.clear();
   }
 
+  bool addText(PdfTextObject object) {
+    if (_textObjects.length >= 100) return false;
+    _recordUndo();
+    _textObjects.add(object);
+    _redo.clear();
+    return true;
+  }
+
+  bool removeText(String id) {
+    final index = _textObjects.indexWhere((object) => object.id == id);
+    if (index < 0) return false;
+    _recordUndo();
+    _textObjects.removeAt(index);
+    _redo.clear();
+    return true;
+  }
+
   bool undo() {
     if (!canUndo) return false;
-    _redo.addLast(List.of(_strokes));
-    _strokes
-      ..clear()
-      ..addAll(_undo.removeLast());
+    _redo.addLast(_snapshot());
+    _restore(_undo.removeLast());
     return true;
   }
 
   bool redo() {
     if (!canRedo) return false;
-    _undo.addLast(List.of(_strokes));
+    _undo.addLast(_snapshot());
     if (_undo.length > historyLimit) _undo.removeFirst();
-    _strokes
-      ..clear()
-      ..addAll(_redo.removeLast());
+    _restore(_redo.removeLast());
     return true;
   }
 
@@ -132,8 +186,22 @@ class PdfAnnotationSession {
   }
 
   void _recordUndo() {
-    _undo.addLast(List.of(_strokes));
+    _undo.addLast(_snapshot());
     if (_undo.length > historyLimit) _undo.removeFirst();
+  }
+
+  _AnnotationState _snapshot() => _AnnotationState(
+        List.unmodifiable(_strokes),
+        List.unmodifiable(_textObjects),
+      );
+
+  void _restore(_AnnotationState state) {
+    _strokes
+      ..clear()
+      ..addAll(state.strokes);
+    _textObjects
+      ..clear()
+      ..addAll(state.textObjects);
   }
 
   double _distance(double x1, double y1, double x2, double y2) =>
