@@ -17,7 +17,8 @@
 - PDF structure and embedded-image optimization share the engine's full-save compression path. Image reduction skips unsupported formats and reports outcomes internally; user-facing detailed skipped-image reports are not yet displayed.
 - Remove metadata: standard metadata sanitization, with a new output file and original retained.
 - Flatten forms and annotations: engine-supported structural flattening, with UI warning that content becomes non-editable and signatures may be invalidated.
+- Draw on PDF (Phase 6A/6B): page-normalized freehand strokes with per-stroke color, width, and opacity; pan/zoom mode; page-scoped pending-stroke eraser; bounded undo/redo; clear current page; and export as raster-backed PDF Stamp annotations to a new file. Output is reopened and checked for text, page geometry, annotation/form snapshots, and signature-field count. This is not native editable Ink or text markup.
 
 ## Not implemented
 
-Repair PDF is deferred and is not implemented or exposed. Permanent qpdf integration is deferred; the experiment remains on its separate branch. Custom compression controls, comprehensive structural validation, advanced document-property analysis, and linearization are not exposed. Office conversion, annotation authoring, signature authoring, PDF security, scanning/OCR, and AI remain unavailable.
+Repair PDF is deferred and is not implemented or exposed. Permanent qpdf integration is deferred; the experiment remains on its separate branch. Custom compression controls, comprehensive structural validation, advanced document-property analysis, and linearization are not exposed. Office conversion, native Ink/highlight/underline/strikeout annotations, text notes, signature authoring, PDF security, scanning/OCR, and AI remain unavailable. Phase 5 Office conversions are deferred.

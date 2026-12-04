@@ -21,6 +21,15 @@ class PdfAnnotationService {
   final OutputFileService _outputFiles;
   final Pdf _pdf;
 
+  Future<int> signatureCount(DocumentInput input) async {
+    final document = await _pdf.open(PdfFile(File(input.path)));
+    try {
+      return (await document.signatures()).length;
+    } finally {
+      await document.dispose();
+    }
+  }
+
   Future<ProcessingResult> export({
     required DocumentInput input,
     required PdfAnnotationSession session,
@@ -37,6 +46,18 @@ class PdfAnnotationService {
       throw const ProcessingFailure('The selected PDF is no longer available.');
     }
     final before = await source.stat();
+    late final PdfDocumentInfo documentInfo;
+    try {
+      documentInfo = await _pdf.info(PdfFile(source));
+    } catch (error) {
+      throw ProcessingFailure(
+          'Could not inspect this PDF. Password-protected, damaged, or unsupported PDFs cannot be edited.',
+          error);
+    }
+    if (documentInfo.encryption != null) {
+      throw const ProcessingFailure(
+          'Encrypted PDFs are not supported by drawing export. Remove encryption with an authorized PDF tool and try again.');
+    }
     final output = await _outputFiles.createOutput(
         '${p.basenameWithoutExtension(input.name)} annotated', 'pdf');
     final sink = await FileSink.open(output);
@@ -48,6 +69,11 @@ class PdfAnnotationService {
     });
     final elapsed = Stopwatch()..start();
     var pageCount = 0;
+    var hadSignatures = false;
+    var originalSignatureCount = 0;
+    final originalForms = <Object>[];
+    final originalAnnotations = <int, List<PdfAnnotationInfo>>{};
+    final originalText = <String>[];
     try {
       final inspect = await _pdf.open(PdfFile(source));
       late final List<PdfPageInfo> pages;
@@ -55,8 +81,14 @@ class PdfAnnotationService {
       try {
         pages = await inspect.pageInfo();
         pageCount = pages.length;
+        final signatures = await inspect.signatures();
+        originalSignatureCount = signatures.length;
+        hadSignatures = signatures.isNotEmpty;
+        originalForms.addAll(await inspect.formFields());
         for (var page = 0; page < pages.length; page++) {
+          originalText.add(await inspect.text(pages: PdfPages.single(page)));
           final annotations = await inspect.annotations(page);
+          originalAnnotations[page] = annotations;
           originalStampCounts[page] = annotations
               .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
               .length;
@@ -96,12 +128,53 @@ class PdfAnnotationService {
           throw const ProcessingFailure('Export changed the PDF page count.');
         }
         for (var page = 0; page < pages.length; page++) {
+          if (await check.text(pages: PdfPages.single(page)) !=
+              originalText[page]) {
+            throw const ProcessingFailure(
+                'Export changed selectable PDF text. No output was kept.');
+          }
           if (pages[page].width != outPages[page].width ||
               pages[page].height != outPages[page].height ||
               pages[page].rotation != outPages[page].rotation) {
             throw const ProcessingFailure(
                 'Export changed a PDF page size or rotation.');
           }
+          final original = originalAnnotations[page] ?? const [];
+          final actual = await check.annotations(page);
+          final addedStamps = session.strokes
+              .where((stroke) => stroke.pageNumber == page + 1)
+              .length;
+          final expectedStampCount = original
+                  .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
+                  .length +
+              addedStamps;
+          final actualStampCount = actual
+              .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
+              .length;
+          if (actualStampCount != expectedStampCount) {
+            throw const ProcessingFailure(
+                'Export did not preserve existing stamps and all new drawing marks.');
+          }
+          final oldOther = original
+              .where((item) => item.subtype != PdfAnnotationSubtype.stamp)
+              .toList();
+          final newOther = actual
+              .where((item) => item.subtype != PdfAnnotationSubtype.stamp)
+              .toList();
+          if (!_sameMultiset(oldOther, newOther)) {
+            throw const ProcessingFailure(
+                'The PDF engine changed or removed an existing annotation or form widget. No output was kept.');
+          }
+        }
+        final outputForms = await check.formFields();
+        if (!_sameMultiset(originalForms, outputForms)) {
+          throw const ProcessingFailure(
+              'The PDF engine changed or removed a form field. No output was kept.');
+        }
+        final outputSignatures = await check.signatures();
+        if (outputSignatures.length != originalSignatureCount) {
+          throw const ProcessingFailure(
+              'The PDF engine did not preserve the existing signature fields. No output was kept.');
         }
         final expected = <int, int>{};
         for (final stroke in session.strokes) {
@@ -138,7 +211,9 @@ class PdfAnnotationService {
         duration: elapsed.elapsed,
         pageCount: pageCount,
         createdAt: DateTime.now(),
-        details: 'Freehand marks saved as raster-backed PDF Stamp annotations.',
+        details: hadSignatures
+            ? 'Freehand marks saved as raster-backed PDF Stamp annotations. Editing may invalidate digital signatures; the output signature validity must be checked independently.'
+            : 'Freehand marks saved as raster-backed PDF Stamp annotations.',
       );
     } catch (error) {
       if (await output.exists()) await output.delete();
@@ -170,17 +245,27 @@ class PdfAnnotationService {
         math.max(0.0, pdfPoints.map((point) => point.y).reduce(math.min) - pad);
     final maxY = math.min(
         page.height, pdfPoints.map((point) => point.y).reduce(math.max) + pad);
-    const pixelsPerPoint = 3.0;
-    final width = math.max(2, ((maxX - minX) * pixelsPerPoint).ceil());
-    final height = math.max(2, ((maxY - minY) * pixelsPerPoint).ceil());
+    const targetPixelsPerPoint = 3.0;
+    const maxDimension = 4096.0;
+    const maxPixels = 16 * 1024 * 1024;
+    final boundsWidth = math.max(1.0, maxX - minX);
+    final boundsHeight = math.max(1.0, maxY - minY);
+    final resolution = math.min(
+        targetPixelsPerPoint,
+        math.min(maxDimension / math.max(boundsWidth, boundsHeight),
+            math.sqrt(maxPixels / (boundsWidth * boundsHeight))));
+    final width = math.max(2, (boundsWidth * resolution).ceil());
+    final height = math.max(2, (boundsHeight * resolution).ceil());
     final canvas = img.Image(width: width, height: height, numChannels: 4);
     final argb = stroke.color.toARGB32();
+    final alpha =
+        (((argb >> 24) & 0xff) * stroke.opacity).round().clamp(0, 255);
     final color = img.ColorRgba8(
-        (argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, argb >> 24);
-    final thickness = math.max(1, stroke.width * pixelsPerPoint).round();
+        (argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, alpha);
+    final thickness = math.max(1, stroke.width * resolution).round();
     final local = pdfPoints.map((point) => (
-          x: ((point.x - minX) * pixelsPerPoint).round().clamp(0, width - 1),
-          y: ((maxY - point.y) * pixelsPerPoint).round().clamp(0, height - 1),
+          x: ((point.x - minX) * resolution).round().clamp(0, width - 1),
+          y: ((maxY - point.y) * resolution).round().clamp(0, height - 1),
         ));
     if (local.length == 1) {
       img.drawLine(canvas,
@@ -208,5 +293,19 @@ class PdfAnnotationService {
       PdfRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY),
       Uint8List.fromList(img.encodePng(canvas)),
     );
+  }
+
+  bool _sameMultiset<T>(List<T> first, List<T> second) {
+    if (first.length != second.length) return false;
+    final counts = <T, int>{};
+    for (final value in first) {
+      counts.update(value, (count) => count + 1, ifAbsent: () => 1);
+    }
+    for (final value in second) {
+      final count = counts[value] ?? 0;
+      if (count == 0) return false;
+      counts[value] = count - 1;
+    }
+    return counts.values.every((count) => count == 0);
   }
 }

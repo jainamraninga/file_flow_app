@@ -1,5 +1,18 @@
 # Known limitations
 
+## Phase 6B drawing editor (2026-12-04)
+
+- Freehand marks are raster-backed `/Stamp` annotations. Color, width, and opacity are captured per stroke; the strokes do not become editable vector Ink or semantic highlight, underline, or strikeout annotations.
+- The generated automated fixture retained a Stamp, highlight, hyperlink annotation entry, form field, page text, and 90° rotation. Link destination actions were not independently parsed. This does not establish preservation of all annotation types, fields, attachments, tagged structure, XFA, or vendor-specific PDF features.
+- The editor refuses PDFs that the engine identifies as encrypted. Password-protected file opening and decryption are unsupported. A password-encrypted fixture was not available for this validation.
+- The editor warns when digital signatures are detected. Rewriting may invalidate their cryptographic signatures; no signed certificate fixture was tested, and no preservation claim is made.
+- Annotation appearance targets 3 pixels per PDF point, capped at 4096 pixels per dimension and 16 megapixels per stroke image. Larger regions are rendered at lower effective resolution. Aggregate memory for many strokes is not profiled.
+- Erase applies only to pending session strokes on the touched page. It does not remove original PDF content or pre-existing annotations. Undo history is in-memory and bounded to 100 actions.
+- Pan/zoom and drawing use explicit modes so pointer gestures are not interpreted as both navigation and marks. Offline ARM64 emulator acceptance verified zoom, 90° rotated-page alignment, stroke erase/undo/redo, clear/undo/redo, PDFium preview, document-picker save, history, and an unchanged input hash. Share and manual drawing at 180°/270° remain unverified; see `PHASE_6B_IMPLEMENTATION.md`.
+- Android runtime coverage is limited to the available ARM64 emulator; building ARMv7 and x86_64 artifacts is not runtime verification.
+
+Phase 5 Office conversion work is deferred. No Office conversion engine experiment is active.
+
 ## Phase 4I release-candidate status (2026-12-03)
 
 The 100-page release build was inspected on an offline ARM64/API 37 emulator. Drag handles are omitted above 50 pages and the UI displays the exact-position alternative. Exact-position movement was exercised on a numbered 50-page fixture with three middle-page moves, three undos, and three redos; exported final and restored PDFs were independently checked across all 50 page markers. Long-distance drag remains intentionally unavailable above the cutoff.

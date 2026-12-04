@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:fileflow/features/processing/models/pdf_annotation_session.dart';
 import 'package:fileflow/features/processing/models/processing_models.dart';
@@ -63,6 +64,70 @@ void main() {
     expect(session.strokes, [first, second]);
   });
 
+  test('stroke style is immutable per stroke and survives session actions', () {
+    final session = PdfAnnotationSession();
+    const stroke = PdfFreehandStroke(
+      pageNumber: 1,
+      points: [PdfNormalizedPoint(0.1, 0.2)],
+      color: ui.Color(0xff123456),
+      width: 6,
+      opacity: 0.3,
+    );
+    session.add(stroke);
+    expect(session.strokes.single.color, const ui.Color(0xff123456));
+    expect(session.strokes.single.width, 6);
+    expect(session.strokes.single.opacity, 0.3);
+    expect(session.hasPendingChanges, isTrue);
+  });
+
+  test('hit testing is page-scoped and identifies the most recent stroke', () {
+    final session = PdfAnnotationSession()
+      ..add(const PdfFreehandStroke(pageNumber: 1, points: [
+        PdfNormalizedPoint(0.1, 0.5),
+        PdfNormalizedPoint(0.9, 0.5),
+      ]))
+      ..add(const PdfFreehandStroke(pageNumber: 2, points: [
+        PdfNormalizedPoint(0.1, 0.5),
+        PdfNormalizedPoint(0.9, 0.5),
+      ]));
+    expect(
+        session.hitTest(
+            pageNumber: 1,
+            point: const PdfNormalizedPoint(0.5, 0.5),
+            pageWidth: 600,
+            pageHeight: 800),
+        0);
+    expect(
+        session.hitTest(
+            pageNumber: 3,
+            point: const PdfNormalizedPoint(0.5, 0.5),
+            pageWidth: 600,
+            pageHeight: 800),
+        -1);
+  });
+
+  test('erase and clear are undoable and redoable', () {
+    const pageOne = PdfFreehandStroke(
+        pageNumber: 1, points: [PdfNormalizedPoint(0.2, 0.2)]);
+    const pageTwo = PdfFreehandStroke(
+        pageNumber: 2, points: [PdfNormalizedPoint(0.4, 0.4)]);
+    final session = PdfAnnotationSession()
+      ..add(pageOne)
+      ..add(pageTwo);
+    expect(session.removeAt(0), isTrue);
+    expect(session.strokes, [pageTwo]);
+    expect(session.undo(), isTrue);
+    expect(session.strokes, [pageOne, pageTwo]);
+    expect(session.redo(), isTrue);
+    expect(session.strokes, [pageTwo]);
+    expect(session.clearPage(2), 1);
+    expect(session.hasPendingChanges, isFalse);
+    expect(session.undo(), isTrue);
+    expect(session.strokes, [pageTwo]);
+    expect(session.redo(), isTrue);
+    expect(session.strokes, isEmpty);
+  });
+
   test('exports real Stamp annotations and preserves source text and bytes',
       () async {
     final original = await source.readAsBytes();
@@ -95,6 +160,119 @@ void main() {
     } finally {
       await output.dispose();
       await check.dispose();
+    }
+  });
+
+  test('exports styled strokes on multiple pages with geometry preserved',
+      () async {
+    final document = pw.Document();
+    document
+      ..addPage(pw.Page(
+          pageFormat: pdf.PdfPageFormat.a4,
+          build: (_) => pw.Center(child: pw.Text('PAGE_ONE_TEXT'))))
+      ..addPage(pw.Page(
+          pageFormat: pdf.PdfPageFormat.a5,
+          build: (_) => pw.Center(child: pw.Text('PAGE_TWO_TEXT'))));
+    await source.writeAsBytes(await document.save());
+    final session = PdfAnnotationSession()
+      ..add(const PdfFreehandStroke(
+          pageNumber: 1,
+          points: [PdfNormalizedPoint(.1, .2), PdfNormalizedPoint(.2, .3)],
+          color: ui.Color(0xff0000ff),
+          width: 4,
+          opacity: .4))
+      ..add(const PdfFreehandStroke(
+          pageNumber: 2,
+          points: [PdfNormalizedPoint(.7, .8), PdfNormalizedPoint(.8, .9)],
+          color: ui.Color(0xff00ff00),
+          width: 10,
+          opacity: .75));
+    final result = await service.export(
+        input: DocumentInput(
+            path: source.path, name: 'source.pdf', size: source.lengthSync()),
+        session: session,
+        operationId: 'annotation-multipage-test');
+    final check = Pdf();
+    final output = await check.open(PdfFile(File(result.outputPath)));
+    try {
+      final pages = await output.pageInfo();
+      expect(pages, hasLength(2));
+      expect(pages[0].width, closeTo(595, 1));
+      expect(pages[1].width, closeTo(420, 1));
+      expect(await output.text(pages: const PdfPages.single(0)),
+          contains('PAGE_ONE_TEXT'));
+      expect(await output.text(pages: const PdfPages.single(1)),
+          contains('PAGE_TWO_TEXT'));
+      expect(
+          (await output.annotations(0))
+              .where((item) => item.subtype == PdfAnnotationSubtype.stamp),
+          hasLength(1));
+      expect(
+          (await output.annotations(1))
+              .where((item) => item.subtype == PdfAnnotationSubtype.stamp),
+          hasLength(1));
+    } finally {
+      await output.dispose();
+      await check.dispose();
+    }
+  });
+
+  test('preserves existing markup, links, form fields, stamps and rotation',
+      () async {
+    final fixturePdf = Pdf();
+    final builderSink = await FileSink.open(source);
+    await fixturePdf.buildTo(builderSink, (builder) async {
+      final page = await builder.addPage(const PdfPageSize.a4());
+      await page.text('HIGHLIGHTED_FIXTURE_TEXT',
+          markup: const PdfMarkup(PdfMarkupKind.highlight));
+      await page.text('LINK_FIXTURE_TEXT',
+          link: const PdfLink.url('https://example.org'));
+      await page.textField(
+          'fixture.name', const PdfRect(x: 72, y: 72, width: 180, height: 24),
+          value: 'FileFlow');
+      await page.stamp(PdfStamp.approved);
+    });
+    await builderSink.close();
+
+    final rotateSink = await FileSink.open(File('${root.path}/rotated.pdf'));
+    await fixturePdf.rewrite(PdfFile(source), rotateSink, (editor) async {
+      await editor.setRotation(PdfRotation.r90,
+          pages: const PdfPages.single(0));
+    });
+    await rotateSink.close();
+    await fixturePdf.dispose();
+    final rotated = File('${root.path}/rotated.pdf');
+    final originalSession = PdfAnnotationSession()
+      ..add(const PdfFreehandStroke(
+          pageNumber: 1,
+          points: [PdfNormalizedPoint(.3, .4), PdfNormalizedPoint(.4, .5)]));
+    final result = await service.export(
+        input: DocumentInput(
+            path: rotated.path,
+            name: 'fixture.pdf',
+            size: rotated.lengthSync()),
+        session: originalSession,
+        operationId: 'annotation-compatibility-test');
+
+    final checkEngine = Pdf();
+    final output = await checkEngine.open(PdfFile(File(result.outputPath)));
+    try {
+      final info = await output.pageInfo();
+      expect(info.single.rotation, PdfRotation.r90);
+      expect(await output.text(), contains('HIGHLIGHTED_FIXTURE_TEXT'));
+      expect(await output.text(), contains('LINK_FIXTURE_TEXT'));
+      final annotations = await output.annotations(0);
+      expect(
+          annotations.where((a) => a.subtype == PdfAnnotationSubtype.highlight),
+          hasLength(1));
+      expect(annotations.where((a) => a.subtype == PdfAnnotationSubtype.link),
+          hasLength(1));
+      expect(annotations.where((a) => a.subtype == PdfAnnotationSubtype.stamp),
+          hasLength(2));
+      expect(await output.formFields(), hasLength(1));
+    } finally {
+      await output.dispose();
+      await checkEngine.dispose();
     }
   });
 }

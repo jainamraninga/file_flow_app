@@ -1,5 +1,11 @@
 # Development status
 
+## Phase 6B bounded vertical slice (2026-12-04)
+
+Phase 6B's bounded freehand drawing vertical slice is implemented on `feature/phase-6a-pdf-editor`, based on Phase 6A commit `2a8d019231c5c3b621ba063783dc7a125c030306`. Production `main` is unchanged. It adds per-stroke style, Pen/Erase/Pan modes, page-scoped pending-stroke erase and clear, undo/redo, unsaved-change confirmation, and output validation. Existing Stamp, highlight, link, form-field, and rotated-page retention passes a generated automated fixture. Final validation passed: dependency resolution, formatting (63 files), analysis, 56 parallel and serial tests, debug build, and split ARMv7/ARM64/x86_64 release builds. Offline ARM64 emulator acceptance verified rotated-page drawing and alignment, PDFium preview, document-picker save, one history entry, and unchanged input hash. See `PHASE_6B_IMPLEMENTATION.md` for test scope and unexecuted checks. No merge to `main` or Phase 6C work has started.
+
+Phase 5 Office conversions are deferred. No Office conversion engine experiment is active.
+
 ## Current status (2026-12-03)
 
 Phase 4 is complete for its approved bounded scope and merged to `main` at `9f085b288d162ce0a9c19940ba6bea4131162fad`. Post-merge format, analysis, 49 parallel tests, 49 serial tests, debug APK, and split ARMv7/ARM64/x86_64 release builds passed. Offline ARM64 release smoke covered Text to PDF, compression preview/save/history, a 10-page split, exact-position move with undo/redo, insertion, and two-file batch compression/Save All. A retry fault was injected only in the separate development target. Previous Phase 4I boundary-cancellation and 50-page multi-edit sequence evidence is retained below; cancellation was not repeated in this post-merge pass.

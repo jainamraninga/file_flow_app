@@ -4,14 +4,14 @@
 2. Basic offline conversions: Image to PDF, PDF to JPG/PNG, Text to PDF, and PNG/JPG format conversion — implemented and manually checked offline; see `DEVELOPMENT_STATUS.md`.
 3. PDF organization: structural editing is implemented. Insert Pages and exact-position moves pass targeted Android checks; drag reordering is disabled above 50 pages because long-distance placement was unreliable. Prior synthetic organizer measurements remain in `PDF_ORGANIZER_STRESS_TESTS.md`.
 4. PDF analysis/compression/metadata/flattening and batch compression: complete for the approved bounded Phase 4 scope on the existing engine; merged to `main`. Undeveloped edge cases and untested matrices remain listed in `PHASE_4_READINESS.md`, `COMPRESSION_BENCHMARKS.md`, and `KNOWN_LIMITATIONS.md`.
-5. Office conversion feasibility planning is prepared on `feature/phase-5-office-conversions`; implementation and engine proof of concept are not started and require approval.
-6. PDF annotations and editing.
+5. Office conversion development is deferred; no Office engine experiment or implementation is active.
+6. PDF annotations and editing: Phase 6A freehand foundation and the bounded Phase 6B drawing vertical slice are implemented on `feature/phase-6a-pdf-editor`. Phase 6B adds drawing controls, pending-stroke erasing, and guarded structural export. Further markup/editor scope awaits review; Phase 6C has not started.
 7. PDF security and metadata tools.
 8. Scanning and OCR.
 9. Optional local AI.
 10. Release hardening, performance, accessibility, and broader device validation.
 
-Repair PDF is deferred. Permanent qpdf integration is deferred and remains isolated on the experiment branch. Phase 4 is complete for its bounded approved scope; Phase 5 implementation has not started.
+Repair PDF is deferred. Permanent qpdf integration is deferred and remains isolated on the experiment branch. Phase 4 is complete for its bounded approved scope; Phase 5 Office conversion work is deferred. Phase 6C and later editor features have not started.
 
 ## Phase 4G status (2026-12-02)
 
