@@ -240,6 +240,52 @@ void main() {
     expect(session.addImage(image.copyWith(x: .9)), isFalse);
   });
 
+  test('image resize is one bounded aspect-locked undoable action', () {
+    final session = PdfAnnotationSession();
+    const image = PdfImageObject(
+      id: 'resize-image',
+      pageNumber: 1,
+      assetPath: '/session/image.png',
+      pixelWidth: 400,
+      pixelHeight: 200,
+      x: .2,
+      y: .2,
+      width: .4,
+      height: .2,
+    );
+    expect(session.addImage(image), isTrue);
+
+    // A completed handle gesture records its starting snapshot once. Live
+    // pointer updates then replace geometry without adding history entries.
+    session.beginImageEdit();
+    expect(
+      session.updateImage(
+        image.copyWith(width: .6, height: .3),
+        recordUndo: false,
+      ),
+      isTrue,
+    );
+    expect(session.undo(), isTrue);
+    expect(session.imageById(image.id), image);
+    expect(session.canUndo, isTrue); // The original insertion remains undoable.
+
+    expect(session.redo(), isTrue);
+    final resized = session.imageById(image.id)!;
+    expect(resized.width, .6);
+    expect(resized.height, .3);
+    expect(resized.width / resized.height, image.aspectRatio);
+
+    // Page-edge constraints are enforced by rejecting invalid geometry.
+    expect(
+      session.updateImage(
+        resized.copyWith(x: .5, width: .6),
+        recordUndo: false,
+      ),
+      isFalse,
+    );
+    expect(session.imageById(image.id), resized);
+  });
+
   test('stroke, text, and image objects undo and redo in one shared order', () {
     final session = PdfAnnotationSession();
     const stroke = PdfFreehandStroke(
