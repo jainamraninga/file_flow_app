@@ -31,7 +31,7 @@ Rotated-page text placement, mixed-page-size visual alignment, and visual render
 
 Focused `test/pdf_annotation_test.dart` passed with 11 tests, including mixed stroke/text undo/redo and text-stamp output reopening, original text preservation, and unchanged source bytes. The full parallel suite passed with 64 tests. The full serial suite passed with 64 tests. `flutter analyze` passed with no issues. No dependency or lockfile changes were made. Formatting passed for changed Dart files.
 
-Debug and split release builds are in progress; actual artifact sizes will be recorded after completion. An offline release emulator check of text placement/export is still outstanding.
+The final debug APK and split ARMv7/ARM64/x86_64 release APKs built successfully. The offline release emulator check below covered text placement, export, PDFium preview, history, undo/delete, and source preservation for one two-page fixture.
 
 ## Phase 6C.1 release checks observed in this run
 
