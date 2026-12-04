@@ -51,6 +51,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   String? _inputError;
   String? _viewerError;
   String? _selectedText;
+  String? _selectedTextObjectId;
+  bool _resizingTextObject = false;
   String? _error;
   CancellationToken? _cancelToken;
 
@@ -245,7 +247,13 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   }
 
   Future<void> _setTool(PdfEditorMode tool) async {
-    if (_busy || tool == _tool) return;
+    if (_busy) return;
+    if (tool == _tool) {
+      if (tool == PdfEditorMode.selectObject && _selectedTextObjectId != null) {
+        setState(() => _selectedTextObjectId = null);
+      }
+      return;
+    }
     if (tool != PdfEditorMode.selectText &&
         _tool == PdfEditorMode.selectText &&
         _viewerController.isReady) {
@@ -253,6 +261,13 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     }
     if (!mounted) return;
     setState(() {
+      if (tool == PdfEditorMode.selectObject && _tool == tool) {
+        _selectedTextObjectId = null;
+      }
+      if (_tool == PdfEditorMode.selectObject &&
+          tool != PdfEditorMode.selectObject) {
+        _selectedTextObjectId = null;
+      }
       _tool = tool;
       _draft = null;
       if (tool != PdfEditorMode.placeText) _textToPlace = null;
@@ -263,57 +278,320 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     if (tool == PdfEditorMode.selectText) _checkCurrentPageText();
   }
 
-  Future<void> _beginTextPlacement() async {
-    if (_busy) return;
-    final controller = TextEditingController();
-    final value = await showDialog<String>(
+  Future<PdfTextObject?> _editTextDialog({PdfTextObject? initial}) async {
+    final controller = TextEditingController(text: initial?.text ?? '');
+    var fontSize = initial?.fontSize ?? 18.0;
+    var color = initial?.color ?? const Color(0xff202124);
+    var opacity = initial?.opacity ?? 1.0;
+    var bold = initial?.bold ?? false;
+    var italic = initial?.italic ?? false;
+    var alignment = initial?.alignment ?? PdfTextAlignment.left;
+    final edited = await showDialog<PdfTextObject>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add visual text'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          minLines: 1,
-          maxLines: 5,
-          maxLength: 500,
-          decoration: const InputDecoration(
-            labelText: 'Text',
-            helperText:
-                'The added text will be a visual stamp, not selectable PDF text.',
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(initial == null ? 'Add visual text' : 'Edit text'),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  minLines: 1,
+                  maxLines: 5,
+                  maxLength: 500,
+                  onChanged: (_) => update(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Text',
+                    helperText:
+                        'Exported text is a visual stamp, not searchable or selectable PDF text.',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  constraints: const BoxConstraints(minHeight: 54),
+                  width: double.infinity,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: Theme.of(context).dividerColor),
+                  ),
+                  child: Text(
+                    controller.text.isEmpty ? 'Preview' : controller.text,
+                    textAlign: switch (alignment) {
+                      PdfTextAlignment.left => TextAlign.left,
+                      PdfTextAlignment.center => TextAlign.center,
+                      PdfTextAlignment.right => TextAlign.right,
+                    },
+                    style: TextStyle(
+                      color: color.withValues(alpha: opacity),
+                      fontSize: fontSize,
+                      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                      fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+                    ),
+                  ),
+                ),
+                Row(children: [
+                  const Text('Size'),
+                  Expanded(
+                    child: Slider(
+                      min: 8,
+                      max: 72,
+                      divisions: 64,
+                      value: fontSize,
+                      label: '${fontSize.round()} pt',
+                      onChanged: (value) => update(() => fontSize = value),
+                    ),
+                  ),
+                  Text('${fontSize.round()}'),
+                ]),
+                Wrap(spacing: 4, children: [
+                  for (final preset in const [
+                    Color(0xff202124),
+                    Colors.black,
+                    Colors.red,
+                    Colors.blue,
+                    Colors.green,
+                    Colors.orange,
+                    Colors.purple,
+                    Colors.white,
+                  ])
+                    InkWell(
+                      onTap: () => update(() => color = preset),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: preset,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: color == preset
+                                ? Theme.of(context).colorScheme.primary
+                                : Colors.grey,
+                            width: color == preset ? 3 : 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Custom color',
+                    onPressed: () async {
+                      final chosen = await _pickColor(color);
+                      if (chosen != null) update(() => color = chosen);
+                    },
+                    icon: Icon(Icons.color_lens_outlined, color: color),
+                  ),
+                ]),
+                Row(children: [
+                  const Text('Opacity'),
+                  Expanded(
+                    child: Slider(
+                      min: 0.1,
+                      max: 1,
+                      divisions: 9,
+                      value: opacity,
+                      label: '${(opacity * 100).round()}%',
+                      onChanged: (value) => update(() => opacity = value),
+                    ),
+                  ),
+                  Text('${(opacity * 100).round()}%'),
+                ]),
+                Wrap(alignment: WrapAlignment.center, children: [
+                  FilterChip(
+                    label: const Text('Bold'),
+                    selected: bold,
+                    onSelected: (value) => update(() => bold = value),
+                  ),
+                  const SizedBox(width: 6),
+                  FilterChip(
+                    label: const Text('Italic'),
+                    selected: italic,
+                    onSelected: (value) => update(() => italic = value),
+                  ),
+                ]),
+                SegmentedButton<PdfTextAlignment>(
+                  segments: const [
+                    ButtonSegment(
+                        value: PdfTextAlignment.left, label: Text('Left')),
+                    ButtonSegment(
+                        value: PdfTextAlignment.center, label: Text('Center')),
+                    ButtonSegment(
+                        value: PdfTextAlignment.right, label: Text('Right')),
+                  ],
+                  selected: {alignment},
+                  onSelectionChanged: (value) =>
+                      update(() => alignment = value.single),
+                ),
+              ]),
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final text = controller.text.trim();
+                if (text.isEmpty) return;
+                Navigator.pop(
+                  dialogContext,
+                  (initial ??
+                          PdfTextObject(
+                            id: DateTime.now()
+                                .microsecondsSinceEpoch
+                                .toString(),
+                            pageNumber: 1,
+                            text: text,
+                            x: 0,
+                            y: 0,
+                            width: 0.45,
+                            height: 0.12,
+                          ))
+                      .copyWith(
+                    text: text,
+                    fontSize: fontSize,
+                    color: color,
+                    opacity: opacity,
+                    bold: bold,
+                    italic: italic,
+                    alignment: alignment,
+                  ),
+                );
+              },
+              child: Text(initial == null ? 'Place text' : 'Save changes'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text.trim()),
-              child: const Text('Place text')),
-        ],
       ),
     );
     controller.dispose();
-    if (value == null || value.isEmpty || !mounted) return;
+    return edited;
+  }
+
+  Future<Color?> _pickColor(Color initial) async {
+    final hsv = HSVColor.fromColor(initial);
+    var hue = hsv.hue;
+    var saturation = hsv.saturation;
+    var brightness = hsv.value;
+    return showDialog<Color>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) {
+        final color = HSVColor.fromAHSV(1, hue.clamp(0, 360),
+                saturation.clamp(0, 1), brightness.clamp(0, 1))
+            .toColor();
+        return AlertDialog(
+          title: const Text('Custom text color'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            CircleAvatar(backgroundColor: color),
+            _colorSettingSlider(
+                label: 'Hue',
+                value: hue,
+                max: 360,
+                onChanged: (value) => update(() => hue = value)),
+            _colorSettingSlider(
+                label: 'Saturation',
+                value: saturation,
+                max: 1,
+                onChanged: (value) => update(() => saturation = value)),
+            _colorSettingSlider(
+                label: 'Brightness',
+                value: brightness,
+                max: 1,
+                onChanged: (value) => update(() => brightness = value)),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, color),
+                child: const Text('Use color')),
+          ],
+        );
+      }),
+    );
+  }
+
+  Future<void> _beginTextPlacement() async {
+    if (_busy) return;
+    final value = await _editTextDialog();
+    if (value == null || !mounted) return;
     setState(() {
-      _textToPlace = value;
+      _textToPlace = value.text;
+      _pendingTextStyle = value;
       _tool = PdfEditorMode.placeText;
       _draft = null;
       _selectedText = null;
     });
   }
 
+  PdfTextObject? _pendingTextStyle;
+
+  Future<void> _editSelectedText() async {
+    final id = _selectedTextObjectId;
+    final object = id == null ? null : _session.textById(id);
+    if (object == null || _busy) return;
+    final edited = await _editTextDialog(initial: object);
+    if (edited == null || !mounted) return;
+    setState(() => _session.updateText(edited));
+  }
+
+  void _deleteSelectedText() {
+    final id = _selectedTextObjectId;
+    if (id == null) return;
+    setState(() {
+      _session.removeText(id);
+      _selectedTextObjectId = null;
+    });
+  }
+
+  void _moveTextObject(String id, Offset delta, PdfPage page, Size pageSize,
+      {bool resize = false}) {
+    final object = _session.textById(id);
+    if (object == null) return;
+    final zero = _point(Offset.zero, page, pageSize);
+    final moved = _point(delta, page, pageSize);
+    final dx = moved.x - zero.x;
+    final dy = moved.y - zero.y;
+    final top = object.y + object.height;
+    final nextBottom = (object.y + dy).clamp(0.0, top - 0.025);
+    final next = resize
+        ? object.copyWith(
+            width: (object.width + dx).clamp(0.04, 1 - object.x),
+            y: nextBottom,
+            height: top - nextBottom,
+          )
+        : object.copyWith(
+            x: (object.x + dx).clamp(0.0, 1 - object.width),
+            y: (object.y + dy).clamp(0.0, 1 - object.height),
+          );
+    setState(() => _session.updateText(next, recordUndo: false));
+  }
+
   void _placeText(Offset local, PdfPage page, Size pageSize) {
     final text = _textToPlace;
     if (text == null) return;
     final point = _point(local, page, pageSize);
-    final maxWidth = (1 - point.x).clamp(0.02, 0.55).toDouble();
-    final height = 0.12.clamp(0.02, point.y.clamp(0.02, 1.0)).toDouble();
-    final added = _session.addText(PdfTextObject(
-      id: DateTime.now().microsecondsSinceEpoch.toString(),
+    final x = point.x.clamp(0.0, 0.98).toDouble();
+    final y = (point.y - 0.12).clamp(0.0, 0.98).toDouble();
+    final maxWidth = (1 - x).clamp(0.02, 0.55).toDouble();
+    final height = 0.12.clamp(0.02, 1 - y).toDouble();
+    final style = _pendingTextStyle ??
+        PdfTextObject(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          pageNumber: page.pageNumber,
+          text: text,
+          x: x,
+          y: y,
+          width: maxWidth,
+          height: height,
+        );
+    final added = _session.addText(style.copyWith(
       pageNumber: page.pageNumber,
-      text: text,
-      x: point.x,
-      y: point.y - height,
+      x: x,
+      y: y,
       width: maxWidth,
       height: height,
     ));
@@ -326,6 +604,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     setState(() {
       _currentPage = page.pageNumber;
       _textToPlace = null;
+      _pendingTextStyle = null;
       _tool = PdfEditorMode.pan;
     });
   }
@@ -748,8 +1027,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                 if (_draft?.pageNumber == page.pageNumber)
                                   _draft!,
                               ];
-                              final interactive = !_tool.navigatesDocument &&
-                                  !_tool.selectsText &&
+                              final interactive = (_tool.capturesDrawing ||
+                                      _tool.erasesPendingStrokes) &&
                                   !_busy &&
                                   !_viewerFailed;
                               final textObjects = _session.textObjects
@@ -777,34 +1056,138 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                         .dy,
                                     width: object.width * pageRect.width,
                                     height: object.height * pageRect.height,
-                                    child: IgnorePointer(
-                                      child: Opacity(
-                                        opacity: object.opacity,
-                                        child: Text(
-                                          object.text,
-                                          maxLines: null,
-                                          textAlign: switch (object.alignment) {
-                                            PdfTextAlignment.left =>
-                                              TextAlign.left,
-                                            PdfTextAlignment.center =>
-                                              TextAlign.center,
-                                            PdfTextAlignment.right =>
-                                              TextAlign.right,
-                                          },
-                                          style: TextStyle(
-                                            color:
-                                                Color(object.color.toARGB32()),
-                                            fontSize: object.fontSize *
-                                                pageRect.height /
-                                                page.height,
-                                            fontWeight: object.bold
-                                                ? FontWeight.bold
-                                                : FontWeight.normal,
-                                            fontStyle: object.italic
-                                                ? FontStyle.italic
-                                                : FontStyle.normal,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.translucent,
+                                      onTap: _tool.selectsObjects
+                                          ? () => setState(() {
+                                                _selectedTextObjectId =
+                                                    object.id;
+                                                _currentPage =
+                                                    object.pageNumber;
+                                              })
+                                          : null,
+                                      onPanStart: _tool.selectsObjects && !_busy
+                                          ? (_) {
+                                              setState(() {
+                                                _selectedTextObjectId =
+                                                    object.id;
+                                                _resizingTextObject = false;
+                                                _session.beginTextEdit();
+                                              });
+                                            }
+                                          : null,
+                                      onPanUpdate:
+                                          _tool.selectsObjects && !_busy
+                                              ? (details) => _moveTextObject(
+                                                    object.id,
+                                                    details.delta,
+                                                    page,
+                                                    pageRect.size,
+                                                    resize: _resizingTextObject,
+                                                  )
+                                              : null,
+                                      onPanEnd: _tool.selectsObjects
+                                          ? (_) => setState(() {
+                                                _resizingTextObject = false;
+                                              })
+                                          : null,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Positioned.fill(
+                                            child: Opacity(
+                                              opacity: object.opacity,
+                                              child: Text(
+                                                object.text,
+                                                maxLines: null,
+                                                textAlign: switch (
+                                                    object.alignment) {
+                                                  PdfTextAlignment.left =>
+                                                    TextAlign.left,
+                                                  PdfTextAlignment.center =>
+                                                    TextAlign.center,
+                                                  PdfTextAlignment.right =>
+                                                    TextAlign.right,
+                                                },
+                                                style: TextStyle(
+                                                  color: Color(
+                                                      object.color.toARGB32()),
+                                                  fontSize: object.fontSize *
+                                                      pageRect.height /
+                                                      page.height,
+                                                  fontWeight: object.bold
+                                                      ? FontWeight.bold
+                                                      : FontWeight.normal,
+                                                  fontStyle: object.italic
+                                                      ? FontStyle.italic
+                                                      : FontStyle.normal,
+                                                ),
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          if (_tool.selectsObjects &&
+                                              _selectedTextObjectId ==
+                                                  object.id)
+                                            Positioned.fill(
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  border: Border.all(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .primary,
+                                                    width: 1.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          if (_tool.selectsObjects &&
+                                              _selectedTextObjectId ==
+                                                  object.id)
+                                            Positioned(
+                                              right: -10,
+                                              bottom: -10,
+                                              child: GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onPanStart: _busy
+                                                    ? null
+                                                    : (_) {
+                                                        _resizingTextObject =
+                                                            true;
+                                                        _session
+                                                            .beginTextEdit();
+                                                      },
+                                                onPanUpdate: _busy
+                                                    ? null
+                                                    : (details) =>
+                                                        _moveTextObject(
+                                                          object.id,
+                                                          details.delta,
+                                                          page,
+                                                          pageRect.size,
+                                                          resize: true,
+                                                        ),
+                                                onPanEnd: (_) => setState(() {
+                                                  _resizingTextObject = false;
+                                                }),
+                                                child: Container(
+                                                  width: 20,
+                                                  height: 20,
+                                                  decoration: BoxDecoration(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .primary,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons.open_in_full,
+                                                    size: 12,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -919,11 +1302,25 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                     'Pan and zoom'),
                 _toolButton(
                     PdfEditorMode.selectText, Icons.text_fields, 'Select text'),
+                _toolButton(PdfEditorMode.selectObject, Icons.select_all,
+                    'Select object'),
                 IconButton(
                     tooltip: 'Add text',
                     onPressed:
                         _busy || _input == null ? null : _beginTextPlacement,
                     icon: const Icon(Icons.add_comment_outlined)),
+                if (_selectedTextObjectId != null)
+                  IconButton(
+                    tooltip: 'Edit selected text',
+                    onPressed: _busy ? null : _editSelectedText,
+                    icon: const Icon(Icons.edit_note_outlined),
+                  ),
+                if (_selectedTextObjectId != null)
+                  IconButton(
+                    tooltip: 'Delete selected text',
+                    onPressed: _busy ? null : _deleteSelectedText,
+                    icon: const Icon(Icons.delete_outline),
+                  ),
                 if (_session.textObjects
                     .any((object) => object.pageNumber == _currentPage))
                   IconButton(

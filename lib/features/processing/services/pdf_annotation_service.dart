@@ -170,9 +170,9 @@ class PdfAnnotationService {
           object.height <= 0 ||
           object.width * pages[object.pageNumber - 1].width > 1365 ||
           object.height * pages[object.pageNumber - 1].height > 1365 ||
-          object.fontSize <= 0 ||
-          object.fontSize > 144 ||
-          object.opacity < 0 ||
+          object.fontSize < 8 ||
+          object.fontSize > 72 ||
+          object.opacity < 0.1 ||
           object.opacity > 1 ||
           object.rotation != 0 ||
           object.x < 0 ||

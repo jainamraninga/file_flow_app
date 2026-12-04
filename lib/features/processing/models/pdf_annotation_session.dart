@@ -55,6 +55,38 @@ class PdfTextObject {
   final double rotation;
   final bool bold, italic;
   final PdfTextAlignment alignment;
+
+  PdfTextObject copyWith({
+    int? pageNumber,
+    String? text,
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? fontSize,
+    ui.Color? color,
+    double? opacity,
+    double? rotation,
+    bool? bold,
+    bool? italic,
+    PdfTextAlignment? alignment,
+  }) =>
+      PdfTextObject(
+        id: id,
+        pageNumber: pageNumber ?? this.pageNumber,
+        text: text ?? this.text,
+        x: x ?? this.x,
+        y: y ?? this.y,
+        width: width ?? this.width,
+        height: height ?? this.height,
+        fontSize: fontSize ?? this.fontSize,
+        color: color ?? this.color,
+        opacity: opacity ?? this.opacity,
+        rotation: rotation ?? this.rotation,
+        bold: bold ?? this.bold,
+        italic: italic ?? this.italic,
+        alignment: alignment ?? this.alignment,
+      );
 }
 
 enum PdfTextAlignment { left, center, right }
@@ -111,6 +143,79 @@ class PdfAnnotationSession {
     _textObjects.removeAt(index);
     _redo.clear();
     return true;
+  }
+
+  bool updateText(PdfTextObject object, {bool recordUndo = true}) {
+    final index = _textObjects.indexWhere((item) => item.id == object.id);
+    if (index < 0 || object.pageNumber != _textObjects[index].pageNumber) {
+      return false;
+    }
+    if (object.text.length > 500 ||
+        object.x < 0 ||
+        object.y < 0 ||
+        object.width <= 0 ||
+        object.height <= 0 ||
+        object.x + object.width > 1 ||
+        object.y + object.height > 1 ||
+        object.fontSize < 8 ||
+        object.fontSize > 72 ||
+        object.opacity < 0.1 ||
+        object.opacity > 1) {
+      return false;
+    }
+    if (recordUndo) _recordUndo();
+    _textObjects[index] = object;
+    if (recordUndo) _redo.clear();
+    return true;
+  }
+
+  /// Starts one logical gesture action; subsequent live updates stay in that
+  /// snapshot and do not grow history per pointer event.
+  void beginTextEdit() {
+    _recordUndo();
+    _redo.clear();
+  }
+
+  PdfTextObject? textById(String id) {
+    for (final object in _textObjects) {
+      if (object.id == id) return object;
+    }
+    return null;
+  }
+
+  String? hitTestText({
+    required int pageNumber,
+    required PdfNormalizedPoint point,
+  }) {
+    for (var i = _textObjects.length - 1; i >= 0; i--) {
+      final object = _textObjects[i];
+      if (object.pageNumber == pageNumber &&
+          point.x >= object.x &&
+          point.x <= object.x + object.width &&
+          point.y >= object.y &&
+          point.y <= object.y + object.height) {
+        return object.id;
+      }
+    }
+    return null;
+  }
+
+  bool moveText(String id, double dx, double dy) {
+    final object = textById(id);
+    if (object == null) return false;
+    return updateText(object.copyWith(
+      x: (object.x + dx).clamp(0.0, 1 - object.width),
+      y: (object.y + dy).clamp(0.0, 1 - object.height),
+    ));
+  }
+
+  bool resizeText(String id, double width, double height) {
+    final object = textById(id);
+    if (object == null) return false;
+    return updateText(object.copyWith(
+      width: width.clamp(0.04, 1 - object.x),
+      height: height.clamp(0.025, 1 - object.y),
+    ));
   }
 
   bool undo() {

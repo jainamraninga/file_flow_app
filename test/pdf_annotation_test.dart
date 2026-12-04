@@ -91,6 +91,145 @@ void main() {
     expect(session.textObjects, [text]);
   });
 
+  test('text styling, edits and stable identities survive undo and redo', () {
+    final session = PdfAnnotationSession();
+    const original = PdfTextObject(
+      id: 'stable-id',
+      pageNumber: 1,
+      text: 'Line one\nLine two',
+      x: .1,
+      y: .2,
+      width: .5,
+      height: .2,
+    );
+    session.addText(original);
+    final styled = original.copyWith(
+      text: 'Edited 123 !?',
+      fontSize: 36,
+      color: const ui.Color(0xff123456),
+      opacity: .5,
+      bold: true,
+      italic: true,
+      alignment: PdfTextAlignment.right,
+    );
+    expect(session.updateText(styled), isTrue);
+    expect(session.textObjects.single.id, 'stable-id');
+    expect(session.textObjects.single.fontSize, 36);
+    expect(session.textObjects.single.color, const ui.Color(0xff123456));
+    expect(session.textObjects.single.opacity, .5);
+    expect(session.textObjects.single.bold, isTrue);
+    expect(session.textObjects.single.italic, isTrue);
+    expect(session.textObjects.single.alignment, PdfTextAlignment.right);
+    expect(session.undo(), isTrue);
+    expect(session.textObjects.single, original);
+    expect(session.redo(), isTrue);
+    expect(session.textObjects.single, styled);
+  });
+
+  test('text hit testing is stable-id, page scoped and topmost first', () {
+    final session = PdfAnnotationSession()
+      ..addText(const PdfTextObject(
+        id: 'bottom',
+        pageNumber: 1,
+        text: 'bottom',
+        x: .1,
+        y: .1,
+        width: .5,
+        height: .2,
+      ))
+      ..addText(const PdfTextObject(
+        id: 'top',
+        pageNumber: 1,
+        text: 'top',
+        x: .2,
+        y: .15,
+        width: .5,
+        height: .2,
+      ));
+    expect(
+        session.hitTestText(
+            pageNumber: 1, point: const PdfNormalizedPoint(.3, .2)),
+        'top');
+    expect(
+        session.hitTestText(
+            pageNumber: 2, point: const PdfNormalizedPoint(.3, .2)),
+        isNull);
+  });
+
+  test('text move and resize stay within page and undo as single actions', () {
+    final session = PdfAnnotationSession()
+      ..addText(const PdfTextObject(
+        id: 'bounds',
+        pageNumber: 1,
+        text: 'bounds',
+        x: .2,
+        y: .25,
+        width: .3,
+        height: .15,
+      ));
+    expect(session.moveText('bounds', 10, -10), isTrue);
+    expect(session.textById('bounds')!.x, .7);
+    expect(session.textById('bounds')!.y, 0);
+    expect(session.undo(), isTrue);
+    expect(session.textById('bounds')!.x, .2);
+    expect(session.resizeText('bounds', 2, 2), isTrue);
+    expect(
+        session.textById('bounds')!.x + session.textById('bounds')!.width, 1);
+    expect(
+        session.textById('bounds')!.y + session.textById('bounds')!.height, 1);
+    expect(session.undo(), isTrue);
+    expect(session.textById('bounds')!.width, .3);
+  });
+
+  test('text edit rejects invalid bounds and styles without mutating identity',
+      () {
+    final session = PdfAnnotationSession()
+      ..addText(const PdfTextObject(
+        id: 'guarded',
+        pageNumber: 1,
+        text: 'valid',
+        x: .1,
+        y: .1,
+        width: .3,
+        height: .1,
+      ));
+    expect(session.updateText(session.textObjects.single.copyWith(x: .9)),
+        isFalse);
+    expect(
+        session.updateText(session.textObjects.single.copyWith(fontSize: 73)),
+        isFalse);
+    expect(
+        session.updateText(session.textObjects.single.copyWith(opacity: .05)),
+        isFalse);
+    expect(session.textById('guarded')!.text, 'valid');
+    expect(session.textById('missing'), isNull);
+  });
+
+  test('mixed stroke and text edit undo redo remains ordered', () {
+    final session = PdfAnnotationSession()
+      ..add(const PdfFreehandStroke(
+          pageNumber: 1, points: [PdfNormalizedPoint(.1, .1)]))
+      ..addText(const PdfTextObject(
+        id: 'mixed',
+        pageNumber: 1,
+        text: 'before',
+        x: .1,
+        y: .1,
+        width: .3,
+        height: .1,
+      ));
+    session.updateText(session.textObjects.single.copyWith(text: 'after'));
+    expect(session.undo(), isTrue);
+    expect(session.textObjects.single.text, 'before');
+    expect(session.undo(), isTrue);
+    expect(session.textObjects, isEmpty);
+    expect(session.strokes, hasLength(1));
+    expect(session.redo(), isTrue);
+    expect(session.textObjects.single.text, 'before');
+    expect(session.redo(), isTrue);
+    expect(session.textObjects.single.text, 'after');
+  });
+
   test('preflight rejects empty and malformed inputs with friendly errors',
       () async {
     final empty = File('${root.path}/empty.pdf')..createSync();
@@ -253,6 +392,11 @@ void main() {
         width: .5,
         height: .12,
         fontSize: 18,
+        color: ui.Color(0xff1256aa),
+        opacity: .65,
+        bold: true,
+        italic: true,
+        alignment: PdfTextAlignment.center,
       ));
     final result = await service.export(
       input: DocumentInput(
@@ -274,6 +418,57 @@ void main() {
     } finally {
       await output.dispose();
       await check.dispose();
+    }
+  });
+
+  test('stamps keep structural geometry on pages with each rotation', () async {
+    for (final rotation in PdfRotation.values) {
+      final rotatedPath = File('${root.path}/rotation-${rotation.wire}.pdf');
+      final writer = Pdf();
+      final sink = await FileSink.open(rotatedPath);
+      try {
+        await writer.rewrite(PdfFile(source), sink, (editor) async {
+          if (rotation != PdfRotation.r0) {
+            await editor.setRotation(rotation, pages: const PdfPages.single(0));
+          }
+        });
+        await sink.close();
+      } finally {
+        await writer.dispose();
+      }
+      final original = await rotatedPath.readAsBytes();
+      final session = PdfAnnotationSession()
+        ..addText(PdfTextObject(
+          id: 'rotation-${rotation.wire}',
+          pageNumber: 1,
+          text: 'rotated page',
+          x: .12,
+          y: .18,
+          width: .45,
+          height: .12,
+        ));
+      final result = await service.export(
+        input: DocumentInput(
+            path: rotatedPath.path,
+            name: rotatedPath.uri.pathSegments.last,
+            size: rotatedPath.lengthSync()),
+        session: session,
+        operationId: 'stamp-${rotation.wire}',
+      );
+      expect(await rotatedPath.readAsBytes(), original);
+      final engine = Pdf();
+      final output = await engine.open(PdfFile(File(result.outputPath)));
+      try {
+        final page = (await output.pageInfo()).single;
+        expect(page.rotation, rotation);
+        expect(
+            (await output.annotations(0))
+                .where((item) => item.subtype == PdfAnnotationSubtype.stamp),
+            hasLength(1));
+      } finally {
+        await output.dispose();
+        await engine.dispose();
+      }
     }
   });
 

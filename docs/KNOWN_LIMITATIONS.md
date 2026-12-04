@@ -33,6 +33,13 @@
 - Selection and copying are separate from persisted markup. Native Highlight, Underline, StrikeOut, and text-note annotations remain unavailable; drawn marks continue to export as raster-backed PDF Stamp appearances.
 - Offline ARM64 emulator validation confirmed a word selection with handles, preview text, copy confirmation and Android clipboard overlay; selection-to-drawing mode transition preserved the pending stroke; image-only page messaging; encrypted and malformed-PDF friendly rejection with recovery; a word selection on a 90° rotated page; and new-file export/PDFium preview. Multi-line selection remains unverified in this milestone.
 
+## Phase 6D.2 text object editing
+
+- Added text exports as bounded raster-backed Stamp appearances. The appearance is not searchable, selectable, or editable after export; no native FreeText text writer is available in the current engine path.
+- Text layout depends on Flutter/platform fonts. Hindi, Gujarati, emoji and other symbol/script shaping require visual device checks and are not guaranteed. Long text may clip if the selected bounds are too small.
+- Text-object rotation is deferred because the current image-stamp API does not expose a verified appearance transform. Structural stamp output and stored page rotation are covered at page rotations 0/90/180/270; visual preview-to-export alignment on rotated pages must not be claimed unless the release device comparison is performed.
+- Select Object mode disables direct viewer pan/zoom gestures while active. Users can switch to Pan and Zoom mode or use the zoom controls. The object selection workflow only targets pending FileFlow text objects, not pre-existing PDF text or annotations.
+
 Phase 5 Office conversion work is deferred. No Office conversion engine experiment is active.
 
 ## Phase 4I release-candidate status (2026-12-03)
