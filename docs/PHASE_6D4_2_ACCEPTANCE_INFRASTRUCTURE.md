@@ -20,10 +20,14 @@ This report separates test evidence by environment. Screenshots are in [`docs/sc
 | Production release image resize/opacity | PASS | Device screen showed aspect lock ratio 1.50 and 50% opacity after the resize gesture; exported output reopened in PDFium. This was one semi-transparent test PNG, not a broad photo corpus. |
 | Production release text watermark/export/PDFium | PASS | Center-position current-page text watermark previewed, applied, exported to a new PDF, and reopened in the app's PDFium viewer. The PDFium render visibly contains the watermark. |
 | Production release History and save | PASS | Android SAF save completed. History shows two distinct successful Edit PDF records, one for each export in this smoke. |
+| Watermark font size/color/opacity/angle/preset matrix on release | NOT TESTED | The release smoke used the default Helvetica, size, color, opacity, angle, and center preset. Automated tests cover preset bounds and fit; the entire control matrix was not exercised in the release app. |
+| Watermark custom page ranges and rotated/mixed-size pages on release | NOT TESTED | Automated tests cover range validation/current-page scope and mixed page sizes. The production release watermark was applied only to current page 1 of a portrait 20-page fixture. |
+| Transparent/semitransparent image output | PASS | Android integration pixel checks passed for fully transparent and semitransparent PNG regions. The real-picker production smoke used a semitransparent PNG and reopened its export. |
+| EXIF orientations 1–8 | PASS (automated) | Fixture/unit and Android integration checks cover normalization/orientation dimensions; release APK picker acceptance for all orientations is not claimed. |
+| Rotated PDF page placement | PASS (Android integration) | Asymmetric image rendered on a 90° rotated page; output pixel-difference bounds matched the transformed annotation rectangle. Not repeated in the release smoke. |
+| Failure/cancellation and temporary asset cleanup | NOT TESTED (release) | Automated error/cleanup behavior is limited to tested cases; a production release cancellation run was not performed. |
 | Production release share sheet | NOT TESTED | Save/export was verified; the share sheet was not opened in this final run. |
-| Release image import of all EXIF orientations | NOT TESTED | EXIF orientations 1–8 are covered by host and Android integration checks; the release picker smoke imported a PNG only. |
 | Release image rotation | DEFERRED | Arbitrary image-object rotation is outside this milestone and remains unavailable. |
-| Release cancellation/failure cleanup | NOT TESTED | Host/integration error paths and session-owned asset cleanup have automated coverage. Native cancellation during a running operation was not exercised in the production smoke. |
 | Physical-device coverage | NOT TESTED | Only the ARM64 emulator was used. |
 
 ## Acceptance blocker investigation
@@ -58,14 +62,27 @@ The generated corpus is synthetic and contains no personal photographs or scanne
 - **Android integration:** two scenarios passed on `emulator-5554`. The primary scenario covers a 20-page mixed document, local PNG/JPEG import, editing operations, mixed content export, PDFium reopen, searchable text, unchanged input hash, one History record, annotation structure, transparent regions, and independent timing. The rotated-page scenario checks rendered alignment of an asymmetric image on a rotated PDF page.
 - **Release APK smoke:** run separately from integration. The production APK opened the local PDF and PNG using the system picker, changed image opacity and dimensions with aspect ratio locked, previewed/applied a text watermark, exported a new PDF, reopened the saved PDF in PDFium, and showed History entries. Airplane mode was on (`airplane_mode_on=1`; Wi-Fi setting `0`) during this run.
 
+## Final validation command results
+
+- `flutter pub get` — passed.
+- `dart format --output=none --set-exit-if-changed .` — passed; 76 files, no changes.
+- `flutter analyze` — passed; no issues.
+- `flutter test` — passed, **91 tests**.
+- `flutter test --concurrency=1` — passed, **91 tests**.
+- `flutter test integration_test/phase6d4_2_editor_acceptance_test.dart -d emulator-5554 --reporter expanded` — passed, **2 Android scenarios** on final rerun. The runner first encountered Android's expected version downgrade guard against the installed 10017 release, uninstalled the old app as part of its recovery, then installed the test APK and passed both cases.
+- `flutter build apk --debug` — passed.
+- `flutter build apk --release --split-per-abi --build-number=8017` — passed for ARMv7, ARM64, and x86_64.
+- `tool/verify_android_acceptance_build.sh ...` — passed against the clean committed source and installed/launched the matching ARM64 APK.
+
 The integration-only `PdfAnnotationEditorTestController` is marked for testing and is supplied only by the integration test router. Production navigation constructs the editor without it; no test controls are exposed in the production UI. The test source is still compiled in Flutter builds, so this is a route-level exposure boundary rather than conditional removal of test code at compile time.
 
 ## Measurements
 
 - 20-page integration export: input **13,394 B**, output **21,950 B**, independently measured **790 ms**, app-reported **169 ms** on the final repeated run. These are single-run fixture measurements, not a general throughput claim.
 - Android memory sampler recorded **8 periodic PSS samples**, ranging from **107,140 KiB** to **465,472 KiB** during the integration operation. This is sampled process memory, **not peak memory**; periodic sampling may miss short-lived allocations.
-- Before the final clean-commit identity pass, APK builds measured: debug **280,334,866 B**, ARMv7 release **46,057,190 B**, ARM64 release **54,709,596 B**, and x86_64 release **60,296,443 B**. The committed-source identity record below is authoritative for the exact final ARM64 artifact; build sizes can differ with toolchain output.
+- Final build sizes: debug **280,330,085 B**, ARMv7 release **46,057,190 B**, ARM64 release **54,709,596 B**, and x86_64 release **60,296,443 B**. The ARM64 APK SHA-256 is `b189035b8b8851f7394273b7a1e740303a27ec0c12462df752b855e3b3eb9c14`.
 - The production editor reported a 20-page image export at **0.1 s** in the result screen and text-watermark export at **0.3 s**. These app-reported values are UI telemetry, not independent stopwatch timings.
+- The release smoke input SHA-256 was `365812887cb75acd1a6059245660d5fb7458fd48ab6e703fa0e71d81482eb5a5`; it matched before and after both exports. Image-stamp output SHA-256: `b0d82a6a903f4750443f22ae1fd69c77bc23db1300b45c28521079d41897dd70`. Watermark output SHA-256: `d2bedd39463f33179244698569991192bc5a642752117bdf51cdd82de708fafa`.
 
 ## Defects fixed during this milestone
 
@@ -100,4 +117,4 @@ This milestone does not implement image watermarks, signatures, page numbering, 
 
 Branch: `feature/phase-6a-pdf-editor`.
 
-The app-source commit and clean-release APK identity are recorded in `ANDROID_RELEASE_ACCEPTANCE_IDENTITY.json` after the final build. The documentation/evidence commit follows it. `main` is unchanged. This milestone stops here and awaits approval before the next feature milestone.
+App-source commit: `ddaed0b847de698e6b48b0fd31d8806e8481478a`. The exact clean-worktree release identity is in [`ANDROID_RELEASE_ACCEPTANCE_IDENTITY.json`](ANDROID_RELEASE_ACCEPTANCE_IDENTITY.json): Flutter build **8017**, Android version code **10017**, version name **1.0.0**, ARM64, emulator `emulator-5554`, Android **17 / API 37**, airplane mode on, Wi-Fi and mobile data off, installed and launched successfully. A docs/evidence commit follows. `main` is unchanged. This milestone stops here and awaits approval before the next feature milestone.

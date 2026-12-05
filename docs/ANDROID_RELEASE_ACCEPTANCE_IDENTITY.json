@@ -1,0 +1,37 @@
+{
+  "apk": {
+    "filename": "app-arm64-v8a-release.apk",
+    "path": "/Users/jainamraninga/Downloads/converter_mobile_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk",
+    "sha256": "b189035b8b8851f7394273b7a1e740303a27ec0c12462df752b855e3b3eb9c14",
+    "sizeBytes": 54709596
+  },
+  "apkManifest": {
+    "abi": "arm64-v8a",
+    "versionCode": "10017",
+    "versionName": "1.0.0"
+  },
+  "appPidAtLaunch": 15754,
+  "emulator": {
+    "abi": "arm64-v8a",
+    "androidVersion": "17",
+    "apiLevel": 37,
+    "serial": "emulator-5554"
+  },
+  "flutterBuildNumber": "8017",
+  "gitCommit": "ddaed0b847de698e6b48b0fd31d8806e8481478a",
+  "gitDiffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "gitWorktreeDirty": false,
+  "installedAndLaunched": true,
+  "installedPackage": {
+    "matchesApkVersionCode": true,
+    "versionCode": "10017",
+    "versionName": "1.0.0"
+  },
+  "networkState": {
+    "airplaneMode": "1",
+    "mobileDataEnabled": "0",
+    "note": "State sampled after install; this script does not alter connectivity.",
+    "wifiEnabled": "0"
+  },
+  "packageId": "com.jaranis.fileflow"
+}
