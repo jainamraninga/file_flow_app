@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 // ignore: deprecated_member_use
@@ -11,10 +12,12 @@ import '../models/pdf_editor_availability.dart';
 import '../models/pdf_editor_error.dart';
 import '../models/pdf_editor_mode.dart';
 import '../models/pdf_annotation_session.dart';
+import '../models/pdf_text_watermark.dart';
 import '../models/processing_models.dart';
 import '../services/pdf_annotation_service.dart';
 import '../services/pdf_editor_image_assets.dart';
 import '../services/pdf_editor_selection_actions.dart';
+import '../services/pdf_watermark_geometry.dart';
 
 class PdfAnnotationEditorScreen extends StatefulWidget {
   const PdfAnnotationEditorScreen({super.key});
@@ -56,9 +59,11 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   String? _selectedTextObjectId;
   String? _selectedImageObjectId;
   PdfImageObject? _imageToPlace;
+  String? _selectedWatermarkId;
   bool _resizingTextObject = false;
   String? _error;
   CancellationToken? _cancelToken;
+  ProcessingProgress? _exportProgress;
 
   @override
   void initState() {
@@ -113,6 +118,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _signatureCount = 0;
       _selectedText = null;
       _selectedImageObjectId = null;
+      _selectedWatermarkId = null;
       _imageToPlace = null;
       _session.discard();
     });
@@ -440,6 +446,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         _session.textById(_selectedTextObjectId!) == null) {
       _selectedTextObjectId = null;
     }
+    if (_selectedWatermarkId != null &&
+        !_session.watermarks.any((item) => item.id == _selectedWatermarkId)) {
+      _selectedWatermarkId = null;
+    }
   }
 
   void _redoEdit() {
@@ -452,6 +462,436 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         _session.textById(_selectedTextObjectId!) == null) {
       _selectedTextObjectId = null;
     }
+    if (_selectedWatermarkId != null &&
+        !_session.watermarks.any((item) => item.id == _selectedWatermarkId)) {
+      _selectedWatermarkId = null;
+    }
+  }
+
+  Future<void> _editSelectedWatermark() async {
+    final id = _selectedWatermarkId;
+    if (id == null) return;
+    final initial =
+        _session.watermarks.where((item) => item.id == id).firstOrNull;
+    if (initial == null) return;
+    final edited = await _watermarkDialog(initial: initial);
+    if (edited != null && mounted) {
+      setState(() => _session.updateWatermark(edited));
+    }
+  }
+
+  void _removeSelectedWatermark() {
+    final id = _selectedWatermarkId;
+    if (id == null) return;
+    setState(() {
+      _session.removeWatermark(id);
+      _selectedWatermarkId = null;
+    });
+  }
+
+  Future<void> _addTextWatermark() async {
+    if (_busy || _input == null) return;
+    final watermark = await _watermarkDialog();
+    if (watermark == null || !mounted) return;
+    if (!_session.addWatermark(watermark)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content:
+                Text('The editing session cannot hold another watermark.')),
+      );
+      return;
+    }
+    setState(() {
+      _selectedWatermarkId = watermark.id;
+    });
+  }
+
+  Future<PdfTextWatermark?> _watermarkDialog(
+      {PdfTextWatermark? initial}) async {
+    final input = _input;
+    if (input == null) return null;
+    final pageCount = await _service.pageCount(input);
+    if (!mounted) return null;
+    final textController = TextEditingController(text: initial?.text ?? '');
+    final rangeController =
+        TextEditingController(text: initial?.pageNumbers.join(',') ?? '');
+    final previewPageController = TextEditingController(text: '$_currentPage');
+    var fontSize = initial?.fontSize ?? 48.0;
+    var color = initial?.color ?? const Color(0xff808080);
+    var opacity = initial?.opacity ?? .3;
+    var angle = initial?.angleDegrees ?? 0.0;
+    var position = initial?.position ?? PdfWatermarkPositionPreset.center;
+    var scope = initial == null
+        ? 'current'
+        : initial.pageNumbers.length == pageCount
+            ? 'all'
+            : initial.pageNumbers.length == 1 &&
+                    initial.pageNumbers.single == _currentPage
+                ? 'current'
+                : 'custom';
+    String? error;
+    List<int> selectedPages = initial?.pageNumbers ?? [_currentPage];
+
+    void refreshSelectedPages() {
+      try {
+        selectedPages = switch (scope) {
+          'current' => [_currentPage],
+          'all' => List.generate(pageCount, (index) => index + 1),
+          _ => PdfWatermarkPageRange.parse(rangeController.text, pageCount),
+        };
+        error = null;
+      } on FormatException catch (exception) {
+        error = exception.message;
+      }
+    }
+
+    PdfTextWatermark? buildConfig() {
+      refreshSelectedPages();
+      if (error != null) return null;
+      final watermark = PdfTextWatermark(
+        id: initial?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+        text: textController.text.trim(),
+        pageNumbers: selectedPages,
+        fontSize: fontSize,
+        color: color,
+        opacity: opacity,
+        angleDegrees: angle,
+        position: position,
+      );
+      error = validatePdfTextWatermark(watermark, pageCount);
+      return error == null ? watermark : null;
+    }
+
+    final result = await showDialog<PdfTextWatermark>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text(initial == null ? 'Text watermark' : 'Edit watermark'),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                  controller: textController,
+                  autofocus: true,
+                  maxLength: 80,
+                  maxLines: 1,
+                  onChanged: (_) => update(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Watermark text',
+                    helperText:
+                        'Basic Latin, single line, up to 80 characters.',
+                  ),
+                ),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Font'),
+                  subtitle: Text('Helvetica (supported by the PDF engine)'),
+                ),
+                Row(children: [
+                  const Text('Size'),
+                  Expanded(
+                    child: Slider(
+                      min: 8,
+                      max: 96,
+                      divisions: 88,
+                      value: fontSize,
+                      label: '${fontSize.round()} pt',
+                      onChanged: (value) => update(() => fontSize = value),
+                    ),
+                  ),
+                  Text('${fontSize.round()} pt'),
+                ]),
+                Wrap(spacing: 8, children: [
+                  for (final preset in const [
+                    Colors.black,
+                    Colors.red,
+                    Colors.blue,
+                    Colors.green,
+                    Colors.orange,
+                    Colors.purple,
+                    Color(0xff808080),
+                  ])
+                    InkWell(
+                      onTap: () => update(() => color = preset),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: preset,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: color == preset
+                                ? Theme.of(context).colorScheme.primary
+                                : Colors.grey,
+                            width: color == preset ? 3 : 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Custom color',
+                    onPressed: () async {
+                      final chosen = await _pickColor(color);
+                      if (chosen != null && context.mounted) {
+                        update(() => color = chosen);
+                      }
+                    },
+                    icon: Icon(Icons.color_lens_outlined, color: color),
+                  ),
+                ]),
+                Row(children: [
+                  const Text('Opacity'),
+                  Expanded(
+                    child: Slider(
+                      min: .1,
+                      max: 1,
+                      divisions: 9,
+                      value: opacity,
+                      label: '${(opacity * 100).round()}%',
+                      onChanged: (value) => update(() => opacity = value),
+                    ),
+                  ),
+                  Text('${(opacity * 100).round()}%'),
+                ]),
+                Row(children: [
+                  const Text('Angle'),
+                  Expanded(
+                    child: Slider(
+                      min: -90,
+                      max: 90,
+                      divisions: 180,
+                      value: angle,
+                      label: '${angle.round()}°',
+                      onChanged: (value) => update(() => angle = value),
+                    ),
+                  ),
+                  Text('${angle.round()}°'),
+                ]),
+                DropdownButtonFormField<PdfWatermarkPositionPreset>(
+                  initialValue: position,
+                  decoration: const InputDecoration(labelText: 'Position'),
+                  items: const [
+                    (PdfWatermarkPositionPreset.center, 'Center'),
+                    (
+                      PdfWatermarkPositionPreset.diagonalCenter,
+                      'Diagonal center'
+                    ),
+                    (PdfWatermarkPositionPreset.topLeft, 'Top left'),
+                    (PdfWatermarkPositionPreset.topCenter, 'Top center'),
+                    (PdfWatermarkPositionPreset.topRight, 'Top right'),
+                    (PdfWatermarkPositionPreset.bottomLeft, 'Bottom left'),
+                    (PdfWatermarkPositionPreset.bottomCenter, 'Bottom center'),
+                    (PdfWatermarkPositionPreset.bottomRight, 'Bottom right'),
+                  ]
+                      .map((item) => DropdownMenuItem(
+                          value: item.$1, child: Text(item.$2)))
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      update(() {
+                        position = value;
+                        if (value ==
+                            PdfWatermarkPositionPreset.diagonalCenter) {
+                          angle = 45;
+                        }
+                      });
+                    }
+                  },
+                ),
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Layer'),
+                  subtitle: Text('Foreground • above existing page content'),
+                ),
+                const Align(
+                    alignment: Alignment.centerLeft, child: Text('Apply to')),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'current', label: Text('Current')),
+                    ButtonSegment(value: 'all', label: Text('All pages')),
+                    ButtonSegment(value: 'custom', label: Text('Range')),
+                  ],
+                  selected: {scope},
+                  onSelectionChanged: (value) => update(() {
+                    scope = value.single;
+                    refreshSelectedPages();
+                  }),
+                ),
+                if (scope == 'custom')
+                  TextField(
+                    controller: rangeController,
+                    decoration: InputDecoration(
+                        labelText: 'Page range',
+                        hintText: '1-3,7,9-12 (1–$pageCount)'),
+                    onChanged: (_) => update(refreshSelectedPages),
+                  ),
+                const SizedBox(height: 8),
+                if (scope == 'current')
+                  Text('Current page: $_currentPage of $pageCount'),
+                Text('Will affect ${selectedPages.length} page(s).'),
+                TextField(
+                  controller: previewPageController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Page to preview',
+                      helperText: 'Preview renders the real PDF output.'),
+                ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(error!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error)),
+                  ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel')),
+            TextButton(
+              onPressed: () async {
+                final watermark = buildConfig();
+                final previewPage = int.tryParse(previewPageController.text);
+                if (watermark == null ||
+                    previewPage == null ||
+                    !watermark.pageNumbers.contains(previewPage)) {
+                  error ??= 'Choose a preview page included in this range.';
+                  update(() {});
+                  return;
+                }
+                update(() => error = null);
+                await _showTextWatermarkPreview(watermark, previewPage);
+              },
+              child: const Text('Preview'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final watermark = buildConfig();
+                if (watermark == null) {
+                  update(() {});
+                  return;
+                }
+                Navigator.pop(dialogContext, watermark);
+              },
+              child: Text(initial == null ? 'Apply' : 'Save changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+    textController.dispose();
+    rangeController.dispose();
+    previewPageController.dispose();
+    return result;
+  }
+
+  Future<void> _showTextWatermarkPreview(
+      PdfTextWatermark watermark, int pageNumber) async {
+    final input = _input;
+    if (input == null) return;
+    File? preview;
+    try {
+      preview = await _service.createWatermarkPreview(
+          input: input, watermark: watermark, pageNumber: pageNumber);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog.fullscreen(
+          child: SafeArea(
+            child: Column(children: [
+              AppBar(
+                title: Text('Watermark preview • page $pageNumber'),
+                leading: IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close)),
+              ),
+              Expanded(child: PdfViewer.file(preview!.path)),
+            ]),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not preview watermark: $error')));
+      }
+    } finally {
+      final file = preview;
+      if (file != null) {
+        final directory = file.parent;
+        if (await directory.exists()) await directory.delete(recursive: true);
+      }
+    }
+  }
+
+  Widget _watermarkOverlay(
+      PdfTextWatermark watermark, PdfPage page, Size scaledPageSize) {
+    final bounds =
+        PdfWatermarkGeometry.rectFor(watermark, page.width, page.height);
+    final topLeft = PdfPoint(bounds.x, bounds.y + bounds.height)
+        .toOffset(page: page, scaledPageSize: scaledPageSize);
+    final bottomRight = PdfPoint(bounds.x + bounds.width, bounds.y)
+        .toOffset(page: page, scaledPageSize: scaledPageSize);
+    final left = math.min(topLeft.dx, bottomRight.dx);
+    final top = math.min(topLeft.dy, bottomRight.dy);
+    final width = (topLeft.dx - bottomRight.dx).abs();
+    final height = (topLeft.dy - bottomRight.dy).abs();
+    final selected = _selectedWatermarkId == watermark.id;
+    final angle =
+        (watermark.position == PdfWatermarkPositionPreset.diagonalCenter
+                ? 45.0
+                : watermark.angleDegrees) *
+            math.pi /
+            180;
+    return Positioned(
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      child: IgnorePointer(
+        ignoring: !_tool.selectsObjects,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _tool.selectsObjects
+              ? () => setState(() => _selectedWatermarkId = watermark.id)
+              : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: selected
+                  ? Border.all(
+                      color: Theme.of(context).colorScheme.primary, width: 1.5)
+                  : null,
+            ),
+            child: Opacity(
+              opacity: watermark.opacity,
+              child: ClipRect(
+                child: Transform.rotate(
+                  angle: angle,
+                  child: Center(
+                    child: Text(
+                      watermark.text,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.clip,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: watermark.color,
+                        fontSize: watermark.fontSize *
+                            scaledPageSize.width /
+                            page.width,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<PdfTextObject?> _editTextDialog({PdfTextObject? initial}) async {
@@ -1086,6 +1526,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      _exportProgress = null;
       _cancelToken = CancellationToken();
     });
     try {
@@ -1094,6 +1535,9 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         session: _session,
         operationId: DateTime.now().microsecondsSinceEpoch.toString(),
         cancellation: _cancelToken,
+        onProgress: (progress) {
+          if (mounted) setState(() => _exportProgress = progress);
+        },
       );
       await _history.add(result);
       _session.discard();
@@ -1111,6 +1555,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         setState(() {
           _busy = false;
           _cancelToken = null;
+          _exportProgress = null;
         });
       }
     }
@@ -1167,6 +1612,21 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                       viewer: true)
                   : Column(children: [
                       _toolbar(context),
+                      if (_busy && _exportProgress != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 4),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              LinearProgressIndicator(
+                                  value: _exportProgress!.fraction),
+                              Text(_exportProgress!.message,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodySmall),
+                            ],
+                          ),
+                        ),
                       if (_signatureCount > 0)
                         MaterialBanner(
                           leading: const Icon(Icons.warning_amber_outlined),
@@ -1503,6 +1963,11 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                           ]),
                                     ),
                                   ),
+                                for (final watermark in _session.watermarks
+                                    .where((item) => item.pageNumbers
+                                        .contains(page.pageNumber)))
+                                  _watermarkOverlay(
+                                      watermark, page, pageRect.size),
                                 Positioned.fill(
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.translucent,
@@ -1630,6 +2095,23 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                     tooltip: 'Insert image',
                     onPressed: _busy || _input == null ? null : _insertImage,
                     icon: const Icon(Icons.add_photo_alternate_outlined)),
+                IconButton(
+                    tooltip: 'Text watermark',
+                    onPressed:
+                        _busy || _input == null ? null : _addTextWatermark,
+                    icon: const Icon(Icons.branding_watermark_outlined)),
+                if (_selectedWatermarkId != null)
+                  IconButton(
+                    tooltip: 'Edit selected watermark',
+                    onPressed: _busy ? null : _editSelectedWatermark,
+                    icon: const Icon(Icons.edit_note_outlined),
+                  ),
+                if (_selectedWatermarkId != null)
+                  IconButton(
+                    tooltip: 'Remove selected watermark',
+                    onPressed: _busy ? null : _removeSelectedWatermark,
+                    icon: const Icon(Icons.delete_outline),
+                  ),
                 if (_selectedTextObjectId != null)
                   IconButton(
                     tooltip: 'Edit selected text',

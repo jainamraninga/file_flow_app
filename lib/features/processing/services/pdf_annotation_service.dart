@@ -12,7 +12,9 @@ import 'package:pdf_manipulator/pdf_manipulator.dart';
 import '../models/pdf_annotation_session.dart';
 import '../models/pdf_editor_error.dart';
 import '../models/processing_models.dart';
+import '../models/pdf_text_watermark.dart';
 import 'output_file_service.dart';
+import 'pdf_watermark_geometry.dart';
 
 /// Persists freehand strokes as PDF Stamp annotations containing transparent
 /// raster appearances. This does not flatten or rasterize the source pages.
@@ -23,6 +25,9 @@ class PdfAnnotationService {
 
   final OutputFileService _outputFiles;
   final Pdf _pdf;
+
+  Future<int> pageCount(DocumentInput input) async =>
+      (await _pdf.info(PdfFile(File(input.path)))).pageCount;
 
   /// Rejects inaccessible, empty, malformed and encrypted inputs before the
   /// PDFium viewer is constructed. This avoids exposing native error traces.
@@ -92,6 +97,7 @@ class PdfAnnotationService {
     required PdfAnnotationSession session,
     required String operationId,
     CancellationToken? cancellation,
+    ProcessingProgressCallback? onProgress,
   }) async {
     final token = cancellation ?? CancellationToken();
     token.throwIfCancelled();
@@ -129,6 +135,14 @@ class PdfAnnotationService {
       }
     });
     final elapsed = Stopwatch()..start();
+    final totalItems = session.strokes.length +
+        session.textObjects.length +
+        session.imageObjects.length +
+        session.watermarks.fold<int>(
+            0, (total, watermark) => total + watermark.pageNumbers.length);
+    var completedItems = 0;
+    void reportProgress(String message) => onProgress
+        ?.call(ProcessingProgress(++completedItems, totalItems, message));
     var pageCount = 0;
     var hadSignatures = false;
     var originalSignatureCount = 0;
@@ -213,6 +227,8 @@ class PdfAnnotationService {
             bounds: boundsAndBytes.$1,
             pages: PdfPages.single(stroke.pageNumber - 1),
           );
+          reportProgress(
+              'Adding drawing ${index + 1} of ${session.strokes.length}');
         }
         for (final object in session.textObjects) {
           token.throwIfCancelled();
@@ -229,6 +245,7 @@ class PdfAnnotationService {
             pages: PdfPages.single(object.pageNumber - 1),
             opacity: object.opacity,
           );
+          reportProgress('Adding text ${completedItems + 1}');
         }
         for (final object in session.imageObjects) {
           token.throwIfCancelled();
@@ -245,6 +262,39 @@ class PdfAnnotationService {
             pages: PdfPages.single(object.pageNumber - 1),
             opacity: object.opacity,
           );
+          reportProgress('Adding image ${completedItems + 1}');
+        }
+        for (final watermark in session.watermarks) {
+          final issue = validatePdfTextWatermark(watermark, pages.length);
+          if (issue != null) throw ProcessingFailure(issue);
+          for (final pageNumber in watermark.pageNumbers) {
+            token.throwIfCancelled();
+            final pageIndex = pageNumber - 1;
+            final page = pages[pageIndex];
+            if (!PdfWatermarkGeometry.textFits(
+                watermark, page.width, page.height)) {
+              throw const ProcessingFailure(
+                  'Watermark text is too long for the selected page size and position. Reduce its text or font size.');
+            }
+            await editor.addWatermark(
+              watermark.text,
+              pages: PdfPages.single(pageIndex),
+              style: PdfWatermarkStyle(
+                fontSize: watermark.fontSize,
+                opacity: watermark.opacity,
+                angleDegrees: watermark.angleDegrees,
+                color: PdfColor(
+                  watermark.color.r,
+                  watermark.color.g,
+                  watermark.color.b,
+                ),
+              ),
+              position: PdfWatermarkGeometry.enginePosition(watermark, page),
+              layer: PdfWatermarkLayer.foreground,
+            );
+            reportProgress(
+                'Watermarking page $pageNumber (${completedItems + 1} of $totalItems)');
+          }
         }
       });
       activeTask = [task];
@@ -262,8 +312,8 @@ class PdfAnnotationService {
           throw const ProcessingFailure('Export changed the PDF page count.');
         }
         for (var page = 0; page < pages.length; page++) {
-          if (await check.text(pages: PdfPages.single(page)) !=
-              originalText[page]) {
+          final outputText = await check.text(pages: PdfPages.single(page));
+          if (!outputText.contains(originalText[page])) {
             throw const ProcessingFailure(
                 'Export changed selectable PDF text. No output was kept.');
           }
@@ -296,14 +346,32 @@ class PdfAnnotationService {
                 'Export did not preserve existing stamps and all new drawing marks.');
           }
           final oldOther = original
-              .where((item) => item.subtype != PdfAnnotationSubtype.stamp)
+              .where((item) =>
+                  item.subtype != PdfAnnotationSubtype.stamp &&
+                  item.subtype != PdfAnnotationSubtype.watermark)
               .toList();
           final newOther = actual
-              .where((item) => item.subtype != PdfAnnotationSubtype.stamp)
+              .where((item) =>
+                  item.subtype != PdfAnnotationSubtype.stamp &&
+                  item.subtype != PdfAnnotationSubtype.watermark)
               .toList();
           if (!_sameMultiset(oldOther, newOther)) {
             throw const ProcessingFailure(
                 'The PDF engine changed or removed an existing annotation or form widget. No output was kept.');
+          }
+          final expectedWatermarks = original
+                  .where(
+                      (item) => item.subtype == PdfAnnotationSubtype.watermark)
+                  .length +
+              session.watermarks
+                  .where((item) => item.pageNumbers.contains(page + 1))
+                  .length;
+          final actualWatermarks = actual
+              .where((item) => item.subtype == PdfAnnotationSubtype.watermark)
+              .length;
+          if (actualWatermarks != expectedWatermarks) {
+            throw const ProcessingFailure(
+                'Export did not preserve existing PDF watermarks and all new text watermarks.');
           }
         }
         final outputForms = await check.formFields();
@@ -356,8 +424,8 @@ class PdfAnnotationService {
         pageCount: pageCount,
         createdAt: DateTime.now(),
         details: hadSignatures
-            ? 'Added marks, text, and images are visual PDF Stamp annotations. Editing may invalidate digital signatures; verify signature validity independently.'
-            : 'Added marks, text, and images are visual PDF Stamp annotations, not original editable page content.',
+            ? 'Drawings and visual text/images are PDF Stamp annotations. Text watermarks are PDF Watermark annotations. Editing may invalidate digital signatures; verify signature validity independently.'
+            : 'Drawings and visual text/images are PDF Stamp annotations. Text watermarks are PDF Watermark annotations; these are not ordinary searchable page text.',
       );
     } catch (error) {
       if (await output.exists()) await output.delete();
@@ -370,6 +438,56 @@ class PdfAnnotationService {
     } finally {
       activeTask = [];
       await sink.close();
+    }
+  }
+
+  Future<File> createWatermarkPreview({
+    required DocumentInput input,
+    required PdfTextWatermark watermark,
+    required int pageNumber,
+  }) async {
+    final info = await _pdf.info(PdfFile(File(input.path)));
+    final pages = await _pdf.readOnce(PdfFile(File(input.path))).pageInfo();
+    final issue = validatePdfTextWatermark(
+        watermark.copyWith(pageNumbers: [pageNumber]), info.pageCount);
+    if (issue != null) throw ProcessingFailure(issue);
+    final page = pages[pageNumber - 1];
+    if (!PdfWatermarkGeometry.textFits(watermark, page.width, page.height)) {
+      throw const ProcessingFailure(
+          'Watermark text is too long for the selected page size and position. Reduce its text or font size.');
+    }
+    final directory =
+        await Directory.systemTemp.createTemp('fileflow-watermark-preview-');
+    final output = File(p.join(directory.path, 'preview.pdf'));
+    final sink = await FileSink.open(output);
+    try {
+      await _pdf.rewrite(PdfFile(File(input.path)), sink, (editor) async {
+        await editor.addWatermark(
+          watermark.text,
+          pages: PdfPages.single(pageNumber - 1),
+          style: PdfWatermarkStyle(
+            fontSize: watermark.fontSize,
+            opacity: watermark.opacity,
+            angleDegrees: watermark.angleDegrees,
+            color: PdfColor(
+                watermark.color.r, watermark.color.g, watermark.color.b),
+          ),
+          position: PdfWatermarkGeometry.enginePosition(watermark, page),
+          layer: PdfWatermarkLayer.foreground,
+        );
+      });
+      await sink.close();
+      if (!await output.exists() || await output.length() == 0) {
+        throw const ProcessingFailure(
+            'Could not render the watermark preview.');
+      }
+      return output;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      if (await directory.exists()) await directory.delete(recursive: true);
+      rethrow;
     }
   }
 

@@ -1,6 +1,8 @@
 import 'dart:collection';
 import 'dart:ui' as ui;
 
+import 'pdf_text_watermark.dart';
+
 /// A page coordinate normalized to the unit square: x/y are in [0, 1].
 class PdfNormalizedPoint {
   const PdfNormalizedPoint(this.x, this.y);
@@ -139,10 +141,12 @@ class PdfImageObject {
 enum PdfTextAlignment { left, center, right }
 
 class _AnnotationState {
-  const _AnnotationState(this.strokes, this.textObjects, this.imageObjects);
+  const _AnnotationState(
+      this.strokes, this.textObjects, this.imageObjects, this.watermarks);
   final List<PdfFreehandStroke> strokes;
   final List<PdfTextObject> textObjects;
   final List<PdfImageObject> imageObjects;
+  final List<PdfTextWatermark> watermarks;
 }
 
 /// Per-document pending-object history. Undo and redo restore mixed edits.
@@ -153,12 +157,14 @@ class PdfAnnotationSession {
   final List<PdfFreehandStroke> _strokes = [];
   final List<PdfTextObject> _textObjects = [];
   final List<PdfImageObject> _imageObjects = [];
+  final List<PdfTextWatermark> _watermarks = [];
   final Queue<_AnnotationState> _undo = Queue();
   final Queue<_AnnotationState> _redo = Queue();
 
   List<PdfFreehandStroke> get strokes => List.unmodifiable(_strokes);
   List<PdfTextObject> get textObjects => List.unmodifiable(_textObjects);
   List<PdfImageObject> get imageObjects => List.unmodifiable(_imageObjects);
+  List<PdfTextWatermark> get watermarks => List.unmodifiable(_watermarks);
   List<PdfFreehandStroke> strokesOnPage(int pageNumber) => List.unmodifiable(
       _strokes.where((stroke) => stroke.pageNumber == pageNumber));
   bool get canUndo => _undo.isNotEmpty;
@@ -166,12 +172,14 @@ class PdfAnnotationSession {
   bool get hasPendingChanges =>
       _strokes.isNotEmpty ||
       _textObjects.isNotEmpty ||
-      _imageObjects.isNotEmpty;
+      _imageObjects.isNotEmpty ||
+      _watermarks.isNotEmpty;
 
   void discard() {
     _strokes.clear();
     _textObjects.clear();
     _imageObjects.clear();
+    _watermarks.clear();
     _undo.clear();
     _redo.clear();
   }
@@ -243,6 +251,35 @@ class PdfAnnotationSession {
     if (index < 0) return false;
     _recordUndo();
     _imageObjects.removeAt(index);
+    _redo.clear();
+    return true;
+  }
+
+  bool addWatermark(PdfTextWatermark watermark) {
+    if (_watermarks.length >= 100 ||
+        _watermarks.any((item) => item.id == watermark.id)) {
+      return false;
+    }
+    _recordUndo();
+    _watermarks.add(watermark);
+    _redo.clear();
+    return true;
+  }
+
+  bool updateWatermark(PdfTextWatermark watermark) {
+    final index = _watermarks.indexWhere((item) => item.id == watermark.id);
+    if (index < 0) return false;
+    _recordUndo();
+    _watermarks[index] = watermark;
+    _redo.clear();
+    return true;
+  }
+
+  bool removeWatermark(String id) {
+    final index = _watermarks.indexWhere((item) => item.id == id);
+    if (index < 0) return false;
+    _recordUndo();
+    _watermarks.removeAt(index);
     _redo.clear();
     return true;
   }
@@ -430,6 +467,7 @@ class PdfAnnotationSession {
         List.unmodifiable(_strokes),
         List.unmodifiable(_textObjects),
         List.unmodifiable(_imageObjects),
+        List.unmodifiable(_watermarks),
       );
 
   void _restore(_AnnotationState state) {
@@ -442,6 +480,9 @@ class PdfAnnotationSession {
     _imageObjects
       ..clear()
       ..addAll(state.imageObjects);
+    _watermarks
+      ..clear()
+      ..addAll(state.watermarks);
   }
 
   double _distance(double x1, double y1, double x2, double y2) =>

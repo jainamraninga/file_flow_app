@@ -1,5 +1,12 @@
 # Known limitations
 
+## Phase 6D.4 text watermark (2026-12-05)
+
+- The feature branch now creates foreground PDF `/Watermark` annotations with a Helvetica appearance stream. This is not ordinary page-content text and automated extraction does not find the watermark string. It is not claimed to be searchable or selectable text.
+- The Dart bridge does not transmit `PdfWatermarkStyle.fontName`; Helvetica is the only exposed font. Basic Latin single-line text is accepted; Unicode scripts, custom fonts, and multiline text are rejected.
+- Current-page, all-page, and custom page ranges are implemented with duplicate page numbers coalesced. Android preview, save/share/History, undo/redo, 20-page runtime, cancellation timing, and rotated-page visual alignment were not tested because ADB found no connected emulator during the run. The final build was not installed.
+- The engine's background watermark path is not exposed. Image watermarks are gated on the outstanding image insertion/device acceptance and are not implemented. See `PHASE_6D4_IMPLEMENTATION.md`.
+
 ## Phase 6D visual text addition (2026-12-04)
 
 - Added text persists as a raster-backed Stamp annotation, not selectable/searchable text, vector page content, or a FreeText annotation. It cannot be edited as text after export.
