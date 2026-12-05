@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:ui' as ui;
 
+import 'pdf_image_watermark.dart';
 import 'pdf_text_watermark.dart';
 
 /// A page coordinate normalized to the unit square: x/y are in [0, 1].
@@ -141,12 +142,13 @@ class PdfImageObject {
 enum PdfTextAlignment { left, center, right }
 
 class _AnnotationState {
-  const _AnnotationState(
-      this.strokes, this.textObjects, this.imageObjects, this.watermarks);
+  const _AnnotationState(this.strokes, this.textObjects, this.imageObjects,
+      this.watermarks, this.imageWatermarks);
   final List<PdfFreehandStroke> strokes;
   final List<PdfTextObject> textObjects;
   final List<PdfImageObject> imageObjects;
   final List<PdfTextWatermark> watermarks;
+  final List<PdfImageWatermark> imageWatermarks;
 }
 
 /// Per-document pending-object history. Undo and redo restore mixed edits.
@@ -158,6 +160,7 @@ class PdfAnnotationSession {
   final List<PdfTextObject> _textObjects = [];
   final List<PdfImageObject> _imageObjects = [];
   final List<PdfTextWatermark> _watermarks = [];
+  final List<PdfImageWatermark> _imageWatermarks = [];
   final Queue<_AnnotationState> _undo = Queue();
   final Queue<_AnnotationState> _redo = Queue();
 
@@ -165,6 +168,8 @@ class PdfAnnotationSession {
   List<PdfTextObject> get textObjects => List.unmodifiable(_textObjects);
   List<PdfImageObject> get imageObjects => List.unmodifiable(_imageObjects);
   List<PdfTextWatermark> get watermarks => List.unmodifiable(_watermarks);
+  List<PdfImageWatermark> get imageWatermarks =>
+      List.unmodifiable(_imageWatermarks);
   List<PdfFreehandStroke> strokesOnPage(int pageNumber) => List.unmodifiable(
       _strokes.where((stroke) => stroke.pageNumber == pageNumber));
   bool get canUndo => _undo.isNotEmpty;
@@ -173,13 +178,15 @@ class PdfAnnotationSession {
       _strokes.isNotEmpty ||
       _textObjects.isNotEmpty ||
       _imageObjects.isNotEmpty ||
-      _watermarks.isNotEmpty;
+      _watermarks.isNotEmpty ||
+      _imageWatermarks.isNotEmpty;
 
   void discard() {
     _strokes.clear();
     _textObjects.clear();
     _imageObjects.clear();
     _watermarks.clear();
+    _imageWatermarks.clear();
     _undo.clear();
     _redo.clear();
   }
@@ -282,6 +289,43 @@ class PdfAnnotationSession {
     _watermarks.removeAt(index);
     _redo.clear();
     return true;
+  }
+
+  bool addImageWatermark(PdfImageWatermark watermark) {
+    if (_imageWatermarks.length >= 100 ||
+        _imageWatermarks.any((item) => item.id == watermark.id)) {
+      return false;
+    }
+    _recordUndo();
+    _imageWatermarks.add(watermark);
+    _redo.clear();
+    return true;
+  }
+
+  bool updateImageWatermark(PdfImageWatermark watermark) {
+    final index =
+        _imageWatermarks.indexWhere((item) => item.id == watermark.id);
+    if (index < 0) return false;
+    _recordUndo();
+    _imageWatermarks[index] = watermark;
+    _redo.clear();
+    return true;
+  }
+
+  bool removeImageWatermark(String id) {
+    final index = _imageWatermarks.indexWhere((item) => item.id == id);
+    if (index < 0) return false;
+    _recordUndo();
+    _imageWatermarks.removeAt(index);
+    _redo.clear();
+    return true;
+  }
+
+  PdfImageWatermark? imageWatermarkById(String id) {
+    for (final item in _imageWatermarks) {
+      if (item.id == id) return item;
+    }
+    return null;
   }
 
   String? hitTestImage(
@@ -468,6 +512,7 @@ class PdfAnnotationSession {
         List.unmodifiable(_textObjects),
         List.unmodifiable(_imageObjects),
         List.unmodifiable(_watermarks),
+        List.unmodifiable(_imageWatermarks),
       );
 
   void _restore(_AnnotationState state) {
@@ -483,6 +528,9 @@ class PdfAnnotationSession {
     _watermarks
       ..clear()
       ..addAll(state.watermarks);
+    _imageWatermarks
+      ..clear()
+      ..addAll(state.imageWatermarks);
   }
 
   double _distance(double x1, double y1, double x2, double y2) =>

@@ -11,10 +11,13 @@ import 'package:pdf_manipulator/pdf_manipulator.dart';
 
 import '../models/pdf_annotation_session.dart';
 import '../models/pdf_editor_error.dart';
+import '../models/pdf_image_watermark.dart';
 import '../models/processing_models.dart';
 import '../models/pdf_text_watermark.dart';
 import 'output_file_service.dart';
+import 'pdf_editor_image_assets.dart';
 import 'pdf_watermark_geometry.dart';
+import 'pdf_image_watermark_geometry.dart';
 
 /// Persists freehand strokes as PDF Stamp annotations containing transparent
 /// raster appearances. This does not flatten or rasterize the source pages.
@@ -148,7 +151,11 @@ class PdfAnnotationService {
         session.textObjects.length +
         session.imageObjects.length +
         session.watermarks.fold<int>(
-            0, (total, watermark) => total + watermark.pageNumbers.length);
+            0, (total, watermark) => total + watermark.pageNumbers.length) +
+        session.imageWatermarks.fold<int>(
+            0,
+            (total, watermark) =>
+                total + (watermark.enabled ? watermark.pageNumbers.length : 0));
     var completedItems = 0;
     void reportProgress(String message) => onProgress
         ?.call(ProcessingProgress(++completedItems, totalItems, message));
@@ -158,6 +165,7 @@ class PdfAnnotationService {
     final originalForms = <Object>[];
     final originalAnnotations = <int, List<PdfAnnotationInfo>>{};
     final originalText = <String>[];
+    final watermarkImageSources = <FileSource>[];
     try {
       final inspect = await _pdf.open(PdfFile(source));
       late final List<PdfPageInfo> pages;
@@ -224,6 +232,17 @@ class PdfAnnotationService {
           !File(object.assetPath).existsSync())) {
         throw const ProcessingFailure(
             'An image is unavailable or has invalid page bounds.');
+      }
+      for (final watermark in session.imageWatermarks) {
+        final issue = validatePdfImageWatermark(watermark, pages.length);
+        if (issue != null) throw ProcessingFailure(issue);
+        if (watermark.enabled &&
+            (!await File(watermark.assetPath).exists() ||
+                await File(watermark.assetPath).length() >
+                    PdfEditorImageAssets.maxFileBytes)) {
+          throw const ProcessingFailure(
+              'A watermark image is unavailable or exceeds the image limit.');
+        }
       }
       final task = _pdf.rewrite(PdfFile(source), sink, (editor) async {
         for (var index = 0; index < session.strokes.length; index++) {
@@ -305,6 +324,35 @@ class PdfAnnotationService {
                 'Watermarking page $pageNumber (${completedItems + 1} of $totalItems)');
           }
         }
+        for (final watermark in session.imageWatermarks) {
+          if (!watermark.enabled) continue;
+          token.throwIfCancelled();
+          final groupedPages = <(double, double, double, double), List<int>>{};
+          final boundsByKey = <(double, double, double, double), PdfRect>{};
+          for (final pageNumber in watermark.pageNumbers) {
+            final page = pages[pageNumber - 1];
+            final bounds = PdfImageWatermarkGeometry.rectFor(
+                watermark, page.width, page.height);
+            final key = (bounds.x, bounds.y, bounds.width, bounds.height);
+            groupedPages.putIfAbsent(key, () => []).add(pageNumber - 1);
+            boundsByKey[key] = bounds;
+          }
+          final imageSource = await FileSource.open(File(watermark.assetPath));
+          watermarkImageSources.add(imageSource);
+          for (final entry in groupedPages.entries) {
+            token.throwIfCancelled();
+            await editor.addImageStamp(
+              imageSource,
+              bounds: boundsByKey[entry.key]!,
+              pages: PdfPages.list(entry.value),
+              opacity: watermark.opacity,
+            );
+            for (final _ in entry.value) {
+              reportProgress(
+                  'Adding image watermark (${completedItems + 1} of $totalItems)');
+            }
+          }
+        }
       });
       activeTask = [task];
       if (token.isCancelled) task.cancel();
@@ -343,16 +391,39 @@ class PdfAnnotationService {
               session.imageObjects
                   .where((object) => object.pageNumber == page + 1)
                   .length;
+          final imageWatermarkStamps = session.imageWatermarks
+              .where(
+                  (item) => item.enabled && item.pageNumbers.contains(page + 1))
+              .length;
           final expectedStampCount = original
                   .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
                   .length +
-              addedStamps;
+              addedStamps +
+              imageWatermarkStamps;
           final actualStampCount = actual
               .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
               .length;
           if (actualStampCount != expectedStampCount) {
             throw const ProcessingFailure(
                 'Export did not preserve existing stamps and all new drawing marks.');
+          }
+          for (final watermark in session.imageWatermarks.where(
+              (item) => item.enabled && item.pageNumbers.contains(page + 1))) {
+            final expectedBounds = PdfImageWatermarkGeometry.rectFor(
+                watermark, pages[page].width, pages[page].height);
+            final addedStampBounds = actual
+                .where((item) => item.subtype == PdfAnnotationSubtype.stamp)
+                .map((item) => item.bounds)
+                .whereType<PdfRect>()
+                .where((bounds) =>
+                    (bounds.x - expectedBounds.x).abs() < .1 &&
+                    (bounds.y - expectedBounds.y).abs() < .1 &&
+                    (bounds.width - expectedBounds.width).abs() < .1 &&
+                    (bounds.height - expectedBounds.height).abs() < .1);
+            if (addedStampBounds.isEmpty) {
+              throw const ProcessingFailure(
+                  'An image watermark was exported with unexpected page bounds.');
+            }
           }
           final oldOther = original
               .where((item) =>
@@ -434,7 +505,7 @@ class PdfAnnotationService {
         createdAt: DateTime.now(),
         details: hadSignatures
             ? 'Drawings and visual text/images are PDF Stamp annotations. Text watermarks are PDF Watermark annotations. Editing may invalidate digital signatures; verify signature validity independently.'
-            : 'Drawings and visual text/images are PDF Stamp annotations. Text watermarks are PDF Watermark annotations; these are not ordinary searchable page text.',
+            : 'Drawings and visual text/images, including image watermarks, are removable PDF Stamp annotations. Text watermarks are PDF Watermark annotations; these are not ordinary searchable page text.',
       );
     } catch (error) {
       if (await output.exists()) await output.delete();
@@ -443,10 +514,69 @@ class PdfAnnotationService {
         throw const ProcessingFailure('PDF export was cancelled.');
       }
       throw ProcessingFailure(
-          'Could not save the drawing. The original PDF is unchanged.', error);
+          'Could not save these PDF edits. The original PDF is unchanged.',
+          error);
     } finally {
       activeTask = [];
+      for (final source in watermarkImageSources) {
+        await source.close();
+      }
       await sink.close();
+    }
+  }
+
+  Future<File> createImageWatermarkPreview({
+    required DocumentInput input,
+    required PdfImageWatermark watermark,
+    required int pageNumber,
+  }) async {
+    final pageHandle = await _pdf.open(PdfFile(File(input.path)));
+    late final List<PdfPageInfo> pages;
+    try {
+      pages = await pageHandle.pageInfo();
+    } finally {
+      await pageHandle.dispose();
+    }
+    final issue = validatePdfImageWatermark(
+        watermark.copyWith(pageNumbers: [pageNumber]), pages.length);
+    if (issue != null) throw ProcessingFailure(issue);
+    if (!watermark.enabled || !watermark.pageNumbers.contains(pageNumber)) {
+      throw const ProcessingFailure(
+          'Choose a preview page included in the image watermark range.');
+    }
+    final page = pages[pageNumber - 1];
+    final bounds =
+        PdfImageWatermarkGeometry.rectFor(watermark, page.width, page.height);
+    final directory = await Directory.systemTemp
+        .createTemp('fileflow-image-watermark-preview-');
+    final output = File(p.join(directory.path, 'preview.pdf'));
+    final sink = await FileSink.open(output);
+    final imageSource = await FileSource.open(File(watermark.assetPath));
+    try {
+      final task =
+          _pdf.rewrite(PdfFile(File(input.path)), sink, (editor) async {
+        await editor.addImageStamp(
+          imageSource,
+          bounds: bounds,
+          pages: PdfPages.single(pageNumber - 1),
+          opacity: watermark.opacity,
+        );
+      });
+      await task;
+      await sink.close();
+      if (!await output.exists() || await output.length() == 0) {
+        throw const ProcessingFailure(
+            'Could not render the image watermark preview.');
+      }
+      return output;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      if (await directory.exists()) await directory.delete(recursive: true);
+      rethrow;
+    } finally {
+      await imageSource.close();
     }
   }
 

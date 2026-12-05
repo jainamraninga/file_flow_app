@@ -13,11 +13,13 @@ import '../models/pdf_editor_error.dart';
 import '../models/pdf_editor_mode.dart';
 import '../models/pdf_annotation_session.dart';
 import '../models/pdf_text_watermark.dart';
+import '../models/pdf_image_watermark.dart';
 import '../models/processing_models.dart';
 import '../services/pdf_annotation_service.dart';
 import '../services/pdf_editor_image_assets.dart';
 import '../services/pdf_editor_selection_actions.dart';
 import '../services/pdf_watermark_geometry.dart';
+import '../services/pdf_image_watermark_geometry.dart';
 
 class PdfAnnotationEditorScreen extends StatefulWidget {
   const PdfAnnotationEditorScreen({super.key, this.testController});
@@ -40,6 +42,7 @@ class PdfAnnotationEditorTestSnapshot {
     required this.images,
     required this.strokes,
     required this.textWatermarks,
+    required this.imageWatermarks,
     required this.canUndo,
     required this.canRedo,
   });
@@ -49,6 +52,7 @@ class PdfAnnotationEditorTestSnapshot {
   final List<PdfImageObject> images;
   final List<PdfFreehandStroke> strokes;
   final List<PdfTextWatermark> textWatermarks;
+  final List<PdfImageWatermark> imageWatermarks;
   final bool canUndo;
   final bool canRedo;
 }
@@ -59,6 +63,12 @@ class PdfAnnotationEditorTestSnapshot {
 class PdfAnnotationEditorTestController {
   Future<void> Function(String path)? _openPdf;
   Future<void> Function(String path)? _stageImage;
+  Future<void> Function(PdfImageWatermark watermark)? _addImageWatermark;
+  Future<void> Function(String path,
+      {required List<int> pageNumbers,
+      double opacity,
+      double relativeSize,
+      PdfImageWatermarkPosition position})? _stageImageWatermark;
   Future<void> Function({
     required int pageNumber,
     required double centerX,
@@ -82,12 +92,26 @@ class PdfAnnotationEditorTestController {
         images: [],
         strokes: [],
         textWatermarks: [],
+        imageWatermarks: [],
         canUndo: false,
         canRedo: false,
       );
 
   Future<void> openPdf(String path) async => _openPdf!(path);
   Future<void> stageImage(String path) async => _stageImage!(path);
+  Future<void> addImageWatermark(PdfImageWatermark watermark) async =>
+      _addImageWatermark!(watermark);
+  Future<void> stageImageWatermark(String path,
+          {required List<int> pageNumbers,
+          double opacity = .45,
+          double relativeSize = .24,
+          PdfImageWatermarkPosition position =
+              PdfImageWatermarkPosition.center}) async =>
+      _stageImageWatermark!(path,
+          pageNumbers: pageNumbers,
+          opacity: opacity,
+          relativeSize: relativeSize,
+          position: position);
   Future<void> placeImage({
     required int pageNumber,
     required double centerX,
@@ -113,6 +137,14 @@ class PdfAnnotationEditorTestController {
   void _attach({
     required Future<void> Function(String path) openPdf,
     required Future<void> Function(String path) stageImage,
+    required Future<void> Function(PdfImageWatermark watermark)
+        addImageWatermark,
+    required Future<void> Function(String path,
+            {required List<int> pageNumbers,
+            double opacity,
+            double relativeSize,
+            PdfImageWatermarkPosition position})
+        stageImageWatermark,
     required Future<void> Function({
       required int pageNumber,
       required double centerX,
@@ -132,6 +164,8 @@ class PdfAnnotationEditorTestController {
   }) {
     _openPdf = openPdf;
     _stageImage = stageImage;
+    _addImageWatermark = addImageWatermark;
+    _stageImageWatermark = stageImageWatermark;
     _placeImage = placeImage;
     _updateImageGeometry = updateImageGeometry;
     _setImageOpacity = setImageOpacity;
@@ -146,6 +180,8 @@ class PdfAnnotationEditorTestController {
   void _detach() {
     _openPdf = null;
     _stageImage = null;
+    _addImageWatermark = null;
+    _stageImageWatermark = null;
     _placeImage = null;
     _updateImageGeometry = null;
     _setImageOpacity = null;
@@ -191,6 +227,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   String? _selectedImageObjectId;
   PdfImageObject? _imageToPlace;
   String? _selectedWatermarkId;
+  String? _selectedImageWatermarkId;
   bool _resizingTextObject = false;
   String? _error;
   CancellationToken? _cancelToken;
@@ -203,6 +240,30 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     widget.testController?._attach(
       openPdf: _openPdfForAcceptance,
       stageImage: _stageImageForAcceptance,
+      addImageWatermark: (watermark) async {
+        setState(() => _session.addImageWatermark(watermark));
+      },
+      stageImageWatermark: (path,
+          {required pageNumbers,
+          double opacity = .45,
+          double relativeSize = .24,
+          PdfImageWatermarkPosition position =
+              PdfImageWatermarkPosition.center}) async {
+        final input = _input;
+        if (input == null) throw StateError('Open a PDF before adding marks.');
+        final imported = await _imageAssets.importFile(path);
+        final watermark = PdfImageWatermark(
+          id: 'image-watermark-${DateTime.now().microsecondsSinceEpoch}',
+          assetPath: imported.path,
+          pixelWidth: imported.width,
+          pixelHeight: imported.height,
+          pageNumbers: pageNumbers,
+          opacity: opacity,
+          relativeSize: relativeSize,
+          position: position,
+        );
+        setState(() => _session.addImageWatermark(watermark));
+      },
       placeImage: _placeImageForAcceptance,
       updateImageGeometry: _updateImageGeometryForAcceptance,
       setImageOpacity: _setImageOpacityForAcceptance,
@@ -227,6 +288,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         images: _session.imageObjects,
         strokes: _session.strokes,
         textWatermarks: _session.watermarks,
+        imageWatermarks: _session.imageWatermarks,
         canUndo: _session.canUndo,
         canRedo: _session.canRedo,
       ),
@@ -292,6 +354,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _selectedText = null;
       _selectedImageObjectId = null;
       _selectedWatermarkId = null;
+      _selectedImageWatermarkId = null;
       _imageToPlace = null;
       _session.discard();
     });
@@ -346,6 +409,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _draft = null;
       _selectedImageObjectId = null;
       _imageToPlace = null;
+      _selectedImageWatermarkId = null;
     });
     _imageAssets.dispose();
   }
@@ -743,6 +807,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         !_session.watermarks.any((item) => item.id == _selectedWatermarkId)) {
       _selectedWatermarkId = null;
     }
+    if (_selectedImageWatermarkId != null &&
+        _session.imageWatermarkById(_selectedImageWatermarkId!) == null) {
+      _selectedImageWatermarkId = null;
+    }
   }
 
   void _redoEdit() {
@@ -758,6 +826,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     if (_selectedWatermarkId != null &&
         !_session.watermarks.any((item) => item.id == _selectedWatermarkId)) {
       _selectedWatermarkId = null;
+    }
+    if (_selectedImageWatermarkId != null &&
+        _session.imageWatermarkById(_selectedImageWatermarkId!) == null) {
+      _selectedImageWatermarkId = null;
     }
   }
 
@@ -780,6 +852,347 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       _session.removeWatermark(id);
       _selectedWatermarkId = null;
     });
+  }
+
+  Future<void> _addImageWatermark() async {
+    if (_busy || _input == null) return;
+    final watermark = await _imageWatermarkDialog();
+    if (watermark == null || !mounted) return;
+    if (!_session.addImageWatermark(watermark)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content:
+                Text('The editing session cannot hold another watermark.')),
+      );
+      return;
+    }
+    setState(() => _selectedImageWatermarkId = watermark.id);
+  }
+
+  Future<void> _editSelectedImageWatermark() async {
+    final id = _selectedImageWatermarkId;
+    final initial = id == null ? null : _session.imageWatermarkById(id);
+    if (initial == null) return;
+    final watermark = await _imageWatermarkDialog(initial: initial);
+    if (watermark != null && mounted) {
+      setState(() => _session.updateImageWatermark(watermark));
+    }
+  }
+
+  void _removeSelectedImageWatermark() {
+    final id = _selectedImageWatermarkId;
+    if (id == null) return;
+    setState(() {
+      _session.removeImageWatermark(id);
+      _selectedImageWatermarkId = null;
+    });
+  }
+
+  Future<PdfImageWatermark?> _imageWatermarkDialog(
+      {PdfImageWatermark? initial}) async {
+    final input = _input;
+    if (input == null) return null;
+    final pageCount = await _service.pageCount(input);
+    if (!mounted) return null;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final rangeController = TextEditingController(
+        text: initial?.pageNumbers.join(',') ?? '$_currentPage');
+    final previewPageController = TextEditingController(text: '$_currentPage');
+    ValidatedEditorImage? image;
+    if (initial != null) {
+      final file = File(initial.assetPath);
+      if (await file.exists()) {
+        image = ValidatedEditorImage(
+          path: initial.assetPath,
+          width: initial.pixelWidth,
+          height: initial.pixelHeight,
+          bytes: await file.length(),
+          format: file.path.toLowerCase().endsWith('.png') ? 'png' : 'jpeg',
+        );
+      }
+    }
+    if (!mounted) {
+      rangeController.dispose();
+      previewPageController.dispose();
+      return null;
+    }
+    var size = initial?.relativeSize ?? .24;
+    var opacity = initial?.opacity ?? .35;
+    var position = initial?.position ?? PdfImageWatermarkPosition.center;
+    var margin = initial?.marginX ?? 24.0;
+    var scope = initial == null
+        ? 'current'
+        : initial.pageNumbers.length == pageCount
+            ? 'all'
+            : initial.pageNumbers.length == 1 &&
+                    initial.pageNumbers.single == _currentPage
+                ? 'current'
+                : 'custom';
+    var pages = initial?.pageNumbers ?? [_currentPage];
+    String? error;
+
+    void refreshPages() {
+      try {
+        pages = switch (scope) {
+          'current' => [_currentPage],
+          'all' => List.generate(pageCount, (index) => index + 1),
+          _ => PdfWatermarkPageRange.parse(rangeController.text, pageCount),
+        };
+        error = null;
+      } on FormatException catch (exception) {
+        pages = [];
+        error = exception.message.toString();
+      }
+    }
+
+    PdfImageWatermark? buildConfig() {
+      refreshPages();
+      if (image == null) {
+        error = 'Choose a PNG or JPEG image.';
+        return null;
+      }
+      final config = PdfImageWatermark(
+        id: initial?.id ??
+            'image-watermark-${DateTime.now().microsecondsSinceEpoch}',
+        assetPath: image!.path,
+        pixelWidth: image!.width,
+        pixelHeight: image!.height,
+        pageNumbers: pages,
+        relativeSize: size,
+        opacity: opacity,
+        position: position,
+        marginX: margin,
+        marginY: margin,
+      );
+      error = validatePdfImageWatermark(config, pageCount);
+      return error == null ? config : null;
+    }
+
+    final route = DialogRoute<PdfImageWatermark>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, dialogSetState) => AlertDialog(
+          title: Text(
+              initial == null ? 'Image watermark' : 'Edit image watermark'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('pdf-image-watermark-pick'),
+                      onPressed: () async {
+                        final selection = await FilePicker.pickFiles(
+                          type: FileType.custom,
+                          allowedExtensions: const ['png', 'jpg', 'jpeg'],
+                        );
+                        if (selection.isEmpty) return;
+                        final path = selection.first.path;
+                        if (path == null) return;
+                        try {
+                          final imported = await _imageAssets.importFile(path);
+                          if (!dialogContext.mounted) return;
+                          dialogSetState(() {
+                            image = imported;
+                            error = null;
+                          });
+                        } on FormatException catch (exception) {
+                          if (!dialogContext.mounted) return;
+                          dialogSetState(
+                              () => error = exception.message.toString());
+                        }
+                      },
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                      label: Text(image == null
+                          ? 'Select PNG or JPEG'
+                          : 'Replace image'),
+                    ),
+                    if (image != null) ...[
+                      const SizedBox(height: 12),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 150),
+                        child:
+                            Image.file(File(image!.path), fit: BoxFit.contain),
+                      ),
+                      Text(
+                          '${image!.width} × ${image!.height} • ${(image!.bytes / 1024).round()} KB'),
+                    ],
+                    const SizedBox(height: 12),
+                    Text('Size ${(size * 100).round()}%'),
+                    Slider(
+                        key: const Key('pdf-image-watermark-size'),
+                        value: size,
+                        min: .05,
+                        max: .8,
+                        onChanged: (value) =>
+                            dialogSetState(() => size = value)),
+                    Text('Opacity ${(opacity * 100).round()}%'),
+                    Slider(
+                        key: const Key('pdf-image-watermark-opacity'),
+                        value: opacity,
+                        min: .1,
+                        max: 1,
+                        onChanged: (value) =>
+                            dialogSetState(() => opacity = value)),
+                    DropdownButtonFormField<PdfImageWatermarkPosition>(
+                      key: const Key('pdf-image-watermark-position'),
+                      initialValue: position,
+                      decoration: const InputDecoration(labelText: 'Placement'),
+                      items: PdfImageWatermarkPosition.values
+                          .map((item) => DropdownMenuItem(
+                              value: item,
+                              child: Text(_imageWatermarkPositionLabel(item))))
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          dialogSetState(() => position = value);
+                        }
+                      },
+                    ),
+                    Text('Safe margin ${margin.round()} pt'),
+                    Slider(
+                        key: const Key('pdf-image-watermark-margin'),
+                        value: margin,
+                        min: 0,
+                        max: 72,
+                        onChanged: (value) =>
+                            dialogSetState(() => margin = value)),
+                    DropdownButtonFormField<String>(
+                      key: const Key('pdf-image-watermark-scope'),
+                      initialValue: scope,
+                      decoration: const InputDecoration(labelText: 'Apply to'),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'current', child: Text('Current page')),
+                        DropdownMenuItem(
+                            value: 'all', child: Text('All pages')),
+                        DropdownMenuItem(
+                            value: 'custom', child: Text('Custom range'))
+                      ],
+                      onChanged: (value) => dialogSetState(() {
+                        scope = value ?? 'current';
+                        refreshPages();
+                      }),
+                    ),
+                    if (scope == 'custom')
+                      TextField(
+                          key: const Key('pdf-image-watermark-range'),
+                          controller: rangeController,
+                          decoration: const InputDecoration(
+                              labelText: 'Pages', hintText: '1-3,7,9-12'),
+                          onChanged: (_) => dialogSetState(refreshPages)),
+                    Text(
+                        '${pages.length} page${pages.length == 1 ? '' : 's'} selected'),
+                    TextField(
+                        key: const Key('pdf-image-watermark-preview-page'),
+                        controller: previewPageController,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'Preview page')),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'Image watermarks are removable visual PDF Stamp annotations, not permanent security marks.'),
+                    if (error != null)
+                      Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(error!,
+                              style: TextStyle(
+                                  color: Theme.of(dialogContext)
+                                      .colorScheme
+                                      .error))),
+                  ]),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel')),
+            TextButton(
+              key: const Key('pdf-image-watermark-preview'),
+              onPressed: () {
+                final config = buildConfig();
+                final previewPage =
+                    int.tryParse(previewPageController.text) ?? -1;
+                if (config == null ||
+                    !config.pageNumbers.contains(previewPage)) {
+                  error ??= 'Preview page must be in the selected page range.';
+                  dialogSetState(() {});
+                  return;
+                }
+                _showImageWatermarkPreview(config, previewPage);
+              },
+              child: const Text('Preview'),
+            ),
+            FilledButton(
+              key: const Key('pdf-image-watermark-apply'),
+              onPressed: () {
+                final config = buildConfig();
+                if (config == null) {
+                  dialogSetState(() {});
+                  return;
+                }
+                Navigator.pop(dialogContext, config);
+              },
+              child: Text(initial == null ? 'Apply' : 'Save changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final result = await navigator.push<PdfImageWatermark>(route);
+    await route.completed;
+    rangeController.dispose();
+    previewPageController.dispose();
+    return result;
+  }
+
+  String _imageWatermarkPositionLabel(PdfImageWatermarkPosition position) =>
+      switch (position) {
+        PdfImageWatermarkPosition.center => 'Center',
+        PdfImageWatermarkPosition.topLeft => 'Top-left',
+        PdfImageWatermarkPosition.topCenter => 'Top-center',
+        PdfImageWatermarkPosition.topRight => 'Top-right',
+        PdfImageWatermarkPosition.centerLeft => 'Center-left',
+        PdfImageWatermarkPosition.centerRight => 'Center-right',
+        PdfImageWatermarkPosition.bottomLeft => 'Bottom-left',
+        PdfImageWatermarkPosition.bottomCenter => 'Bottom-center',
+        PdfImageWatermarkPosition.bottomRight => 'Bottom-right',
+      };
+
+  Future<void> _showImageWatermarkPreview(
+      PdfImageWatermark watermark, int pageNumber) async {
+    final input = _input;
+    if (input == null) return;
+    File? preview;
+    try {
+      preview = await _service.createImageWatermarkPreview(
+          input: input, watermark: watermark, pageNumber: pageNumber);
+      if (!mounted) return;
+      await showDialog<void>(
+          context: context,
+          builder: (context) => Dialog.fullscreen(
+                  child: SafeArea(
+                      child: Column(children: [
+                AppBar(
+                    title: Text('Image watermark preview • page $pageNumber'),
+                    leading: IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close))),
+                Expanded(child: PdfViewer.file(preview!.path)),
+              ]))));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not preview watermark: $error')));
+      }
+    } finally {
+      final file = preview;
+      if (file != null && await file.parent.exists()) {
+        await file.parent.delete(recursive: true);
+      }
+    }
   }
 
   Future<void> _addTextWatermark() async {
@@ -1200,6 +1613,49 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _imageWatermarkOverlay(
+      PdfImageWatermark watermark, PdfPage page, Size scaledPageSize) {
+    final bounds =
+        PdfImageWatermarkGeometry.rectFor(watermark, page.width, page.height);
+    final topLeft = PdfPoint(bounds.x, bounds.y + bounds.height)
+        .toOffset(page: page, scaledPageSize: scaledPageSize);
+    final bottomRight = PdfPoint(bounds.x + bounds.width, bounds.y)
+        .toOffset(page: page, scaledPageSize: scaledPageSize);
+    final left = math.min(topLeft.dx, bottomRight.dx);
+    final top = math.min(topLeft.dy, bottomRight.dy);
+    final width = (topLeft.dx - bottomRight.dx).abs();
+    final height = (topLeft.dy - bottomRight.dy).abs();
+    final selected = _selectedImageWatermarkId == watermark.id;
+    return Positioned(
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      child: IgnorePointer(
+        ignoring: !_tool.selectsObjects,
+        child: GestureDetector(
+          key: ValueKey('pdf-editor-image-watermark-${watermark.id}'),
+          behavior: HitTestBehavior.translucent,
+          onTap: _tool.selectsObjects
+              ? () => setState(() => _selectedImageWatermarkId = watermark.id)
+              : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: selected
+                  ? Border.all(
+                      color: Theme.of(context).colorScheme.primary, width: 1.5)
+                  : null,
+            ),
+            child: Opacity(
+              opacity: watermark.opacity,
+              child: Image.file(File(watermark.assetPath), fit: BoxFit.fill),
             ),
           ),
         ),
@@ -2286,6 +2742,13 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                         .contains(page.pageNumber)))
                                   _watermarkOverlay(
                                       watermark, page, pageRect.size),
+                                for (final watermark in _session.imageWatermarks
+                                    .where((item) =>
+                                        item.enabled &&
+                                        item.pageNumbers
+                                            .contains(page.pageNumber)))
+                                  _imageWatermarkOverlay(
+                                      watermark, page, pageRect.size),
                                 Positioned.fill(
                                   child: GestureDetector(
                                     key: ValueKey(
@@ -2423,6 +2886,12 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                     onPressed:
                         _busy || _input == null ? null : _addTextWatermark,
                     icon: const Icon(Icons.branding_watermark_outlined)),
+                IconButton(
+                    key: const Key('pdf-editor-add-image-watermark'),
+                    tooltip: 'Image watermark',
+                    onPressed:
+                        _busy || _input == null ? null : _addImageWatermark,
+                    icon: const Icon(Icons.image_outlined)),
                 if (_selectedWatermarkId != null)
                   IconButton(
                     tooltip: 'Edit selected watermark',
@@ -2433,6 +2902,18 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   IconButton(
                     tooltip: 'Remove selected watermark',
                     onPressed: _busy ? null : _removeSelectedWatermark,
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                if (_selectedImageWatermarkId != null)
+                  IconButton(
+                    tooltip: 'Edit selected image watermark',
+                    onPressed: _busy ? null : _editSelectedImageWatermark,
+                    icon: const Icon(Icons.edit_note_outlined),
+                  ),
+                if (_selectedImageWatermarkId != null)
+                  IconButton(
+                    tooltip: 'Remove selected image watermark',
+                    onPressed: _busy ? null : _removeSelectedImageWatermark,
                     icon: const Icon(Icons.delete_outline),
                   ),
                 if (_selectedTextObjectId != null)

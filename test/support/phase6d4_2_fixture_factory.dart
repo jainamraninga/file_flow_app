@@ -70,6 +70,16 @@ final class Phase6D42FixtureCorpus {
     }
     await writePdf('numbered-20-pages', numbered);
 
+    final hundred = pw.Document(compress: true);
+    for (var page = 1; page <= 100; page++) {
+      hundred.addPage(_referencePage(
+        pageNumber: page,
+        format: pdf.PdfPageFormat.a4,
+        labels: ['IMAGE_WATERMARK_100_PAGE_${page.toString().padLeft(3, '0')}'],
+      ));
+    }
+    await writePdf('image-watermark-100-pages', hundred);
+
     final rotatedBase = pw.Document(compress: true);
     for (var page = 1; page <= 4; page++) {
       rotatedBase.addPage(_referencePage(
@@ -206,6 +216,7 @@ final class Phase6D42FixtureCorpus {
         if (entry.key.endsWith('.pdf'))
           'pages': switch (entry.key) {
             'numbered-20-pages.pdf' => 20,
+            'image-watermark-100-pages.pdf' => 100,
             'rotated-0-90-180-270.pdf' => 4,
             'mixed-portrait-landscape.pdf' => 2,
             'single-a4.pdf' => 1,
