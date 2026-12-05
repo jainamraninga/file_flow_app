@@ -4,8 +4,10 @@
 
 - The feature branch now creates foreground PDF `/Watermark` annotations with a Helvetica appearance stream. This is not ordinary page-content text and automated extraction does not find the watermark string. It is not claimed to be searchable or selectable text.
 - The Dart bridge does not transmit `PdfWatermarkStyle.fontName`; Helvetica is the only exposed font. Basic Latin single-line text is accepted; Unicode scripts, custom fonts, and multiline text are rejected.
-- Current-page, all-page, and custom page ranges are implemented with duplicate page numbers coalesced. Android preview, save/share/History, undo/redo, 20-page runtime, cancellation timing, and rotated-page visual alignment were not tested because ADB found no connected emulator during the run. The final build was not installed.
+- Current-page, all-page, and custom page ranges are implemented with duplicate page numbers coalesced. A bounded offline Android check verified an all-pages 20-page export, PDFium reopen, and one History row. Current/custom-range export, share, on-device undo/redo, cancellation timing, rotated-page visual alignment, and process memory remain unverified; see `PHASE_6D4_1_ACCEPTANCE.md`.
 - The engine's background watermark path is not exposed. Image watermarks are gated on the outstanding image insertion/device acceptance and are not implemented. See `PHASE_6D4_IMPLEMENTATION.md`.
+- A bounded offline Android 37 ARM64 test on build 8016 verified an all-pages text-watermark export, PDFium reopen, and a History entry. Preset coverage, on-device undo/redo, current/custom-range export, rotated-page alignment, share, cancellation, background behavior, and process memory remain unverified. See `PHASE_6D4_1_ACCEPTANCE.md`.
+- Foreground `/Watermark` annotations are not permanent or tamper-proof. External PDF software that supports annotation editing can remove or change them; no external editor was tested. Rewriting may invalidate a digital signature.
 
 ## Phase 6D visual text addition (2026-12-04)
 
