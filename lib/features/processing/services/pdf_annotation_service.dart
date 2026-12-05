@@ -29,6 +29,15 @@ class PdfAnnotationService {
   Future<int> pageCount(DocumentInput input) async =>
       (await _pdf.info(PdfFile(File(input.path)))).pageCount;
 
+  Future<List<PdfPageInfo>> pageInfo(DocumentInput input) async {
+    final document = await _pdf.open(PdfFile(File(input.path)));
+    try {
+      return await document.pageInfo();
+    } finally {
+      await document.dispose();
+    }
+  }
+
   /// Rejects inaccessible, empty, malformed and encrypted inputs before the
   /// PDFium viewer is constructed. This avoids exposing native error traces.
   Future<void> validateForEditing(DocumentInput input) async {

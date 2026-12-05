@@ -59,7 +59,13 @@ class PdfEditorImageAssets {
       throw const FormatException(
           'Only valid PNG and JPEG images are supported.');
     }
-    final info = decoder.startDecode(data);
+    final img.DecodeInfo? info;
+    try {
+      info = decoder.startDecode(data);
+    } on img.ImageException {
+      throw const FormatException(
+          'This image is damaged or cannot be decoded.');
+    }
     if (info == null ||
         info.width < 1 ||
         info.height < 1 ||
@@ -72,7 +78,13 @@ class PdfEditorImageAssets {
       throw const FormatException(
           'Imported images exceed the 64 MB decoded session limit. Remove an image or choose smaller files.');
     }
-    final decoded = decoder.decode(data);
+    final img.Image? decoded;
+    try {
+      decoded = decoder.decode(data);
+    } on img.ImageException {
+      throw const FormatException(
+          'This image is damaged or cannot be decoded.');
+    }
     if (decoded == null) {
       throw const FormatException(
           'This image is damaged or cannot be decoded.');

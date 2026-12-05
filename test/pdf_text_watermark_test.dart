@@ -7,6 +7,7 @@ import 'package:fileflow/features/processing/models/pdf_text_watermark.dart';
 import 'package:fileflow/features/processing/models/processing_models.dart';
 import 'package:fileflow/features/processing/services/output_file_service.dart';
 import 'package:fileflow/features/processing/services/pdf_annotation_service.dart';
+import 'package:fileflow/features/processing/services/pdf_watermark_geometry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf/pdf.dart' as pdf;
 import 'package:pdf/widgets.dart' as pw;
@@ -96,6 +97,30 @@ void main() {
         validatePdfTextWatermark(
             base.copyWith(color: const ui.Color(0x80123456)), 3),
         isNotNull);
+  });
+
+  test('all placement presets produce bounded rectangles and fit checks', () {
+    for (final position in PdfWatermarkPositionPreset.values) {
+      final watermark = PdfTextWatermark(
+        id: position.name,
+        text: 'FILEFLOW',
+        pageNumbers: const [1],
+        fontSize: 12,
+        angleDegrees:
+            position == PdfWatermarkPositionPreset.diagonalCenter ? 45 : 0,
+        position: position,
+      );
+      for (final size in [(595.0, 842.0), (842.0, 595.0)]) {
+        final rect = PdfWatermarkGeometry.rectFor(watermark, size.$1, size.$2);
+        expect(rect.x, greaterThanOrEqualTo(0), reason: position.name);
+        expect(rect.y, greaterThanOrEqualTo(0), reason: position.name);
+        expect(rect.right, lessThanOrEqualTo(size.$1), reason: position.name);
+        expect(rect.top, lessThanOrEqualTo(size.$2), reason: position.name);
+        expect(
+            PdfWatermarkGeometry.textFits(watermark, size.$1, size.$2), isTrue,
+            reason: '${position.name} on ${size.$1}x${size.$2}');
+      }
+    }
   });
 
   test('one multi-page watermark operation is one undoable session change', () {
@@ -199,6 +224,40 @@ void main() {
     } finally {
       await beforePdfium.dispose();
       await afterPdfium.dispose();
+    }
+  });
+
+  test('single current-page selection leaves other pages unwatermarked',
+      () async {
+    final input = DocumentInput(
+        path: source.path, name: 'source.pdf', size: await source.length());
+    final session = PdfAnnotationSession()
+      ..addWatermark(PdfTextWatermark(
+        id: 'current-page-only',
+        text: 'CURRENT PAGE',
+        pageNumbers: const [2],
+        fontSize: 12,
+        position: PdfWatermarkPositionPreset.bottomCenter,
+      ));
+    await service.export(
+        input: input, session: session, operationId: 'current-page-watermark');
+    final output = File('${root.path}/source annotated.pdf');
+    final document = await pdfEngine.open(PdfFile(output));
+    try {
+      for (var page = 0; page < document.pageCount; page++) {
+        final marks = (await document.annotations(page))
+            .where((item) => item.subtype == PdfAnnotationSubtype.watermark);
+        expect(marks.length, page == 1 ? 1 : 0);
+        expect(
+            await document.text(pages: PdfPages.single(page)),
+            contains([
+              'WATERMARK_ORIGINAL_TEXT',
+              'UNAFFECTED_SECOND_PAGE',
+              'WATERMARK_THIRD_PAGE'
+            ][page]));
+      }
+    } finally {
+      await document.dispose();
     }
   });
 

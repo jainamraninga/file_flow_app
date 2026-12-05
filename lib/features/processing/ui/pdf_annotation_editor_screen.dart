@@ -20,11 +20,142 @@ import '../services/pdf_editor_selection_actions.dart';
 import '../services/pdf_watermark_geometry.dart';
 
 class PdfAnnotationEditorScreen extends StatefulWidget {
-  const PdfAnnotationEditorScreen({super.key});
+  const PdfAnnotationEditorScreen({super.key, this.testController});
+
+  /// Injected only by integration tests. Production routes leave this null;
+  /// no test controls are rendered in the application UI.
+  @visibleForTesting
+  final PdfAnnotationEditorTestController? testController;
 
   @override
   State<PdfAnnotationEditorScreen> createState() =>
       _PdfAnnotationEditorScreenState();
+}
+
+@visibleForTesting
+class PdfAnnotationEditorTestSnapshot {
+  const PdfAnnotationEditorTestSnapshot({
+    required this.inputPath,
+    required this.currentPage,
+    required this.images,
+    required this.strokes,
+    required this.textWatermarks,
+    required this.canUndo,
+    required this.canRedo,
+  });
+
+  final String? inputPath;
+  final int currentPage;
+  final List<PdfImageObject> images;
+  final List<PdfFreehandStroke> strokes;
+  final List<PdfTextWatermark> textWatermarks;
+  final bool canUndo;
+  final bool canRedo;
+}
+
+/// Deterministic controls used by the Android integration suite. The test
+/// route injects this object; the production route never creates one.
+@visibleForTesting
+class PdfAnnotationEditorTestController {
+  Future<void> Function(String path)? _openPdf;
+  Future<void> Function(String path)? _stageImage;
+  Future<void> Function({
+    required int pageNumber,
+    required double centerX,
+    required double centerY,
+  })? _placeImage;
+  Future<void> Function(String id, {double? x, double? y, double? width})?
+      _updateImageGeometry;
+  void Function(String id, double opacity)? _setImageOpacity;
+  void Function(String id)? _deleteImage;
+  void Function(int pageNumber, List<PdfNormalizedPoint> points)? _addStroke;
+  void Function()? _undo;
+  void Function()? _redo;
+  Future<void> Function()? _save;
+  PdfAnnotationEditorTestSnapshot Function()? _snapshot;
+
+  PdfAnnotationEditorTestSnapshot get snapshot =>
+      _snapshot?.call() ??
+      const PdfAnnotationEditorTestSnapshot(
+        inputPath: null,
+        currentPage: 1,
+        images: [],
+        strokes: [],
+        textWatermarks: [],
+        canUndo: false,
+        canRedo: false,
+      );
+
+  Future<void> openPdf(String path) async => _openPdf!(path);
+  Future<void> stageImage(String path) async => _stageImage!(path);
+  Future<void> placeImage({
+    required int pageNumber,
+    required double centerX,
+    required double centerY,
+  }) async =>
+      _placeImage!(
+        pageNumber: pageNumber,
+        centerX: centerX,
+        centerY: centerY,
+      );
+  Future<void> updateImageGeometry(String id,
+          {double? x, double? y, double? width}) async =>
+      _updateImageGeometry!(id, x: x, y: y, width: width);
+  void setImageOpacity(String id, double opacity) =>
+      _setImageOpacity!(id, opacity);
+  void deleteImage(String id) => _deleteImage!(id);
+  void addStroke(int pageNumber, List<PdfNormalizedPoint> points) =>
+      _addStroke!(pageNumber, points);
+  void undo() => _undo!();
+  void redo() => _redo!();
+  Future<void> save() async => _save!();
+
+  void _attach({
+    required Future<void> Function(String path) openPdf,
+    required Future<void> Function(String path) stageImage,
+    required Future<void> Function({
+      required int pageNumber,
+      required double centerX,
+      required double centerY,
+    }) placeImage,
+    required Future<void> Function(String id,
+            {double? x, double? y, double? width})
+        updateImageGeometry,
+    required void Function(String id, double opacity) setImageOpacity,
+    required void Function(String id) deleteImage,
+    required void Function(int pageNumber, List<PdfNormalizedPoint> points)
+        addStroke,
+    required void Function() undo,
+    required void Function() redo,
+    required Future<void> Function() save,
+    required PdfAnnotationEditorTestSnapshot Function() snapshot,
+  }) {
+    _openPdf = openPdf;
+    _stageImage = stageImage;
+    _placeImage = placeImage;
+    _updateImageGeometry = updateImageGeometry;
+    _setImageOpacity = setImageOpacity;
+    _deleteImage = deleteImage;
+    _addStroke = addStroke;
+    _undo = undo;
+    _redo = redo;
+    _save = save;
+    _snapshot = snapshot;
+  }
+
+  void _detach() {
+    _openPdf = null;
+    _stageImage = null;
+    _placeImage = null;
+    _updateImageGeometry = null;
+    _setImageOpacity = null;
+    _deleteImage = null;
+    _addStroke = null;
+    _undo = null;
+    _redo = null;
+    _save = null;
+    _snapshot = null;
+  }
 }
 
 class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
@@ -69,6 +200,37 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   void initState() {
     super.initState();
     _viewerController.addListener(_updateZoomPercent);
+    widget.testController?._attach(
+      openPdf: _openPdfForAcceptance,
+      stageImage: _stageImageForAcceptance,
+      placeImage: _placeImageForAcceptance,
+      updateImageGeometry: _updateImageGeometryForAcceptance,
+      setImageOpacity: _setImageOpacityForAcceptance,
+      deleteImage: (id) {
+        setState(() {
+          _session.removeImage(id);
+          _selectedImageObjectId = null;
+        });
+      },
+      addStroke: (pageNumber, points) {
+        setState(() => _session.add(PdfFreehandStroke(
+              pageNumber: pageNumber,
+              points: List.unmodifiable(points),
+            )));
+      },
+      undo: () => setState(_undoEdit),
+      redo: () => setState(_redoEdit),
+      save: _save,
+      snapshot: () => PdfAnnotationEditorTestSnapshot(
+        inputPath: _input?.path,
+        currentPage: _currentPage,
+        images: _session.imageObjects,
+        strokes: _session.strokes,
+        textWatermarks: _session.watermarks,
+        canUndo: _session.canUndo,
+        canRedo: _session.canRedo,
+      ),
+    );
   }
 
   void _updateZoomPercent() {
@@ -107,6 +269,17 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     }
     if (_hasChanges && !await _confirmDiscard()) return;
 
+    await _openInput(path, file.name);
+  }
+
+  Future<void> _openPdfForAcceptance(String path) async {
+    if (widget.testController == null || _busy || _openingInput) return;
+    if (_hasChanges && !await _confirmDiscard()) return;
+    final file = File(path);
+    await _openInput(path, file.uri.pathSegments.last);
+  }
+
+  Future<void> _openInput(String path, String name) async {
     // A failed replacement must not leave the previous document editable.
     setState(() {
       _input = null;
@@ -125,8 +298,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     await _imageAssets.dispose();
     try {
       final source = File(path);
-      final nextInput = DocumentInput(
-          path: path, name: file.name, size: await source.length());
+      final nextInput =
+          DocumentInput(path: path, name: name, size: await source.length());
       await _service.validateForEditing(nextInput);
       var signatureCount = 0;
       try {
@@ -373,6 +546,126 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
     }
   }
 
+  Future<void> _stageImageForAcceptance(String path) async {
+    if (widget.testController == null || _busy || _input == null) return;
+    final image = await _imageAssets.importFile(path);
+    if (!mounted) {
+      await _imageAssets.release(image.path);
+      return;
+    }
+    setState(() {
+      _imageToPlace = PdfImageObject(
+        id: 'acceptance-${DateTime.now().microsecondsSinceEpoch}',
+        pageNumber: _currentPage,
+        assetPath: image.path,
+        pixelWidth: image.width,
+        pixelHeight: image.height,
+        x: 0,
+        y: 0,
+        width: .3,
+        height: .3 / image.aspectRatio,
+      );
+      _tool = PdfEditorMode.placeImage;
+      _selectedImageObjectId = null;
+      _selectedTextObjectId = null;
+    });
+  }
+
+  Future<void> _placeImageForAcceptance({
+    required int pageNumber,
+    required double centerX,
+    required double centerY,
+  }) async {
+    if (widget.testController == null || _busy || _input == null) return;
+    final image = _imageToPlace;
+    if (image == null) throw StateError('No test image is staged.');
+    final pages = await _service.pageInfo(_input!);
+    if (pageNumber < 1 || pageNumber > pages.length) {
+      throw RangeError.range(pageNumber, 1, pages.length, 'pageNumber');
+    }
+    final page = pages[pageNumber - 1];
+    var width = .3;
+    var height = width * page.width / (page.height * image.aspectRatio);
+    if (height > .3) {
+      height = .3;
+      width = height * page.height * image.aspectRatio / page.width;
+    }
+    final x = (centerX - width / 2).clamp(0.0, 1 - width).toDouble();
+    final y = (centerY - height / 2).clamp(0.0, 1 - height).toDouble();
+    if (!_session.addImage(PdfImageObject(
+      id: image.id,
+      pageNumber: pageNumber,
+      assetPath: image.assetPath,
+      pixelWidth: image.pixelWidth,
+      pixelHeight: image.pixelHeight,
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      opacity: 1,
+    ))) {
+      throw StateError('Test image placement violated editor bounds.');
+    }
+    if (!mounted) return;
+    setState(() {
+      _currentPage = pageNumber;
+      _imageToPlace = null;
+      _tool = PdfEditorMode.selectObject;
+      _selectedImageObjectId = image.id;
+    });
+  }
+
+  Future<void> _updateImageGeometryForAcceptance(
+    String id, {
+    double? x,
+    double? y,
+    double? width,
+  }) async {
+    if (widget.testController == null || _busy || _input == null) return;
+    final image = _session.imageById(id);
+    if (image == null) throw StateError('Test image $id no longer exists.');
+    final pages = await _service.pageInfo(_input!);
+    final page = pages[image.pageNumber - 1];
+    var nextX = (x ?? image.x).clamp(0.0, 1.0).toDouble();
+    var nextY = (y ?? image.y).clamp(0.0, 1.0).toDouble();
+    var nextWidth = (width ?? image.width).clamp(.02, 1.0).toDouble();
+    var nextHeight = nextWidth * page.width / (page.height * image.aspectRatio);
+    if (nextWidth + nextX > 1) nextX = 1 - nextWidth;
+    if (nextHeight + nextY > 1) {
+      nextY = 1 - nextHeight;
+    }
+    if (nextHeight > 1) {
+      nextHeight = 1;
+      nextWidth = nextHeight * page.height * image.aspectRatio / page.width;
+      nextX = nextX.clamp(0.0, 1 - nextWidth).toDouble();
+    }
+    _session.beginImageEdit();
+    final updated = _session.updateImage(
+      image.copyWith(
+        x: nextX,
+        y: nextY,
+        width: nextWidth,
+        height: nextHeight,
+      ),
+      recordUndo: false,
+    );
+    if (!updated) throw StateError('Test image geometry was rejected.');
+    if (mounted) setState(() => _selectedImageObjectId = id);
+  }
+
+  void _setImageOpacityForAcceptance(String id, double opacity) {
+    if (widget.testController == null || _busy) return;
+    final image = _session.imageById(id);
+    if (image == null) throw StateError('Test image $id no longer exists.');
+    _session.beginImageEdit();
+    final updated = _session.updateImage(
+      image.copyWith(opacity: opacity),
+      recordUndo: false,
+    );
+    if (!updated) throw StateError('Test image opacity was rejected.');
+    if (mounted) setState(() => _selectedImageObjectId = id);
+  }
+
   void _placeImage(Offset local, PdfPage page, Size pageSize) {
     final image = _imageToPlace;
     if (image == null) return;
@@ -562,7 +855,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       return error == null ? watermark : null;
     }
 
-    final result = await showDialog<PdfTextWatermark>(
+    final route = DialogRoute<PdfTextWatermark>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
@@ -572,6 +865,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TextField(
+                  key: const Key('pdf-watermark-text'),
                   controller: textController,
                   autofocus: true,
                   maxLength: 80,
@@ -592,6 +886,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   const Text('Size'),
                   Expanded(
                     child: Slider(
+                      key: const Key('pdf-watermark-size'),
                       min: 8,
                       max: 96,
                       divisions: 88,
@@ -644,6 +939,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   const Text('Opacity'),
                   Expanded(
                     child: Slider(
+                      key: const Key('pdf-watermark-opacity'),
                       min: .1,
                       max: 1,
                       divisions: 9,
@@ -658,6 +954,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   const Text('Angle'),
                   Expanded(
                     child: Slider(
+                      key: const Key('pdf-watermark-angle'),
                       min: -90,
                       max: 90,
                       divisions: 180,
@@ -669,6 +966,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   Text('${angle.round()}°'),
                 ]),
                 DropdownButtonFormField<PdfWatermarkPositionPreset>(
+                  key: const Key('pdf-watermark-position'),
                   initialValue: position,
                   decoration: const InputDecoration(labelText: 'Position'),
                   items: const [
@@ -707,6 +1005,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                 const Align(
                     alignment: Alignment.centerLeft, child: Text('Apply to')),
                 SegmentedButton<String>(
+                  key: const Key('pdf-watermark-scope'),
                   segments: const [
                     ButtonSegment(value: 'current', label: Text('Current')),
                     ButtonSegment(value: 'all', label: Text('All pages')),
@@ -720,6 +1019,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                 ),
                 if (scope == 'custom')
                   TextField(
+                    key: const Key('pdf-watermark-range'),
                     controller: rangeController,
                     decoration: InputDecoration(
                         labelText: 'Page range',
@@ -731,6 +1031,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                   Text('Current page: $_currentPage of $pageCount'),
                 Text('Will affect ${selectedPages.length} page(s).'),
                 TextField(
+                  key: const Key('pdf-watermark-preview-page'),
                   controller: previewPageController,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
@@ -752,6 +1053,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                 onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Cancel')),
             TextButton(
+              key: const Key('pdf-watermark-preview'),
               onPressed: () async {
                 final watermark = buildConfig();
                 final previewPage = int.tryParse(previewPageController.text);
@@ -768,6 +1070,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
               child: const Text('Preview'),
             ),
             FilledButton(
+              key: const Key('pdf-watermark-apply'),
               onPressed: () {
                 final watermark = buildConfig();
                 if (watermark == null) {
@@ -782,6 +1085,12 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         ),
       ),
     );
+    final result = await Navigator.of(context, rootNavigator: true)
+        .push<PdfTextWatermark>(route);
+    // Navigator.push resolves as soon as the route is popped, before its
+    // reverse transition removes the TextFields. Keep their controllers alive
+    // until the dialog subtree has actually been disposed.
+    await route.completed;
     textController.dispose();
     rangeController.dispose();
     previewPageController.dispose();
@@ -803,7 +1112,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
           child: SafeArea(
             child: Column(children: [
               AppBar(
-                title: Text('Watermark preview • page $pageNumber'),
+                title: Text(
+                  'Watermark preview • page $pageNumber',
+                  key: const Key('pdf-watermark-preview-title'),
+                ),
                 leading: IconButton(
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close)),
@@ -854,6 +1166,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
       child: IgnorePointer(
         ignoring: !_tool.selectsObjects,
         child: GestureDetector(
+          key: const Key('pdf-editor-watermark-object'),
           behavior: HitTestBehavior.translucent,
           onTap: _tool.selectsObjects
               ? () => setState(() => _selectedWatermarkId = watermark.id)
@@ -1563,6 +1876,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
 
   @override
   void dispose() {
+    widget.testController?._detach();
     _viewerController.removeListener(_updateZoomPercent);
     _textSearch.dispose();
     _history.close();
@@ -1699,6 +2013,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                     width: object.width * pageRect.width,
                                     height: object.height * pageRect.height,
                                     child: GestureDetector(
+                                      key: const Key('pdf-editor-text-object'),
                                       behavior: HitTestBehavior.translucent,
                                       onTap: _tool.selectsObjects
                                           ? () => setState(() {
@@ -1854,6 +2169,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                     width: object.width * pageRect.width,
                                     height: object.height * pageRect.height,
                                     child: GestureDetector(
+                                      key: const Key('pdf-editor-image-object'),
                                       behavior: HitTestBehavior.translucent,
                                       onTap: _tool.selectsObjects
                                           ? () => setState(() {
@@ -1920,6 +2236,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                                   right: 2,
                                                   bottom: 2,
                                                   child: GestureDetector(
+                                                    key: const Key(
+                                                        'pdf-editor-image-resize-handle'),
                                                     behavior:
                                                         HitTestBehavior.opaque,
                                                     onPanStart: _busy
@@ -1970,6 +2288,8 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                                       watermark, page, pageRect.size),
                                 Positioned.fill(
                                   child: GestureDetector(
+                                    key: ValueKey(
+                                        'pdf-editor-page-overlay-${page.pageNumber}'),
                                     behavior: HitTestBehavior.translucent,
                                     onTapDown: _tool == PdfEditorMode.placeText
                                         ? (details) => _placeText(
@@ -2049,6 +2369,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                           child: SizedBox(
                             width: double.infinity,
                             child: FilledButton.icon(
+                              key: const Key('pdf-editor-save-copy'),
                               onPressed: _busy || !_canExport ? null : _save,
                               icon: _busy
                                   ? const SizedBox.square(
@@ -2092,10 +2413,12 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                         _busy || _input == null ? null : _beginTextPlacement,
                     icon: const Icon(Icons.add_comment_outlined)),
                 IconButton(
+                    key: const Key('pdf-editor-insert-image'),
                     tooltip: 'Insert image',
                     onPressed: _busy || _input == null ? null : _insertImage,
                     icon: const Icon(Icons.add_photo_alternate_outlined)),
                 IconButton(
+                    key: const Key('pdf-editor-add-text-watermark'),
                     tooltip: 'Text watermark',
                     onPressed:
                         _busy || _input == null ? null : _addTextWatermark,
@@ -2149,12 +2472,14 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                     icon: const Icon(Icons.delete_outline),
                   ),
                 IconButton(
+                    key: const Key('pdf-editor-undo'),
                     tooltip: 'Undo',
                     onPressed: _busy || !_session.canUndo
                         ? null
                         : () => setState(_undoEdit),
                     icon: const Icon(Icons.undo)),
                 IconButton(
+                    key: const Key('pdf-editor-redo'),
                     tooltip: 'Redo',
                     onPressed: _busy || !_session.canRedo
                         ? null
@@ -2184,8 +2509,10 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
             Builder(builder: (context) {
               final image = _session.imageById(_selectedImageObjectId!);
               if (image == null) return const SizedBox.shrink();
-              return Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              return Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  alignment: WrapAlignment.center,
                   children: [
                     const Icon(Icons.aspect_ratio, size: 18),
                     const SizedBox(width: 4),
@@ -2196,6 +2523,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                     SizedBox(
                         width: 150,
                         child: Slider(
+                          key: const Key('pdf-editor-image-opacity'),
                           min: 0.1,
                           max: 1,
                           divisions: 9,
@@ -2354,6 +2682,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   Widget _toolButton(PdfEditorMode tool, IconData icon, String label) {
     final scheme = Theme.of(context).colorScheme;
     return IconButton(
+      key: ValueKey('pdf-editor-tool-$label'),
       tooltip: label,
       onPressed: _busy ? null : () => _setTool(tool),
       style: IconButton.styleFrom(
