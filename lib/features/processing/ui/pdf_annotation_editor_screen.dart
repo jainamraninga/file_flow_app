@@ -1017,7 +1017,7 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
                             Image.file(File(image!.path), fit: BoxFit.contain),
                       ),
                       Text(
-                          '${image!.width} × ${image!.height} • ${(image!.bytes / 1024).round()} KB'),
+                          '${image!.width} × ${image!.height} • ${_formatImageBytes(image!.bytes)}'),
                     ],
                     const SizedBox(height: 12),
                     Text('Size ${(size * 100).round()}%'),
@@ -1160,6 +1160,9 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
         PdfImageWatermarkPosition.bottomCenter => 'Bottom-center',
         PdfImageWatermarkPosition.bottomRight => 'Bottom-right',
       };
+
+  String _formatImageBytes(int bytes) =>
+      bytes < 1024 ? '$bytes B' : '${(bytes / 1024).toStringAsFixed(1)} KB';
 
   Future<void> _showImageWatermarkPreview(
       PdfImageWatermark watermark, int pageNumber) async {
@@ -3122,7 +3125,9 @@ class _PdfAnnotationEditorScreenState extends State<PdfAnnotationEditorScreen> {
   int get _pendingObjectCount =>
       _session.strokes.length +
       _session.textObjects.length +
-      _session.imageObjects.length;
+      _session.imageObjects.length +
+      _session.watermarks.length +
+      _session.imageWatermarks.length;
 
   Widget _selectionPanel(BuildContext context) {
     if (_selectedText == null || _selectedText!.isEmpty) {

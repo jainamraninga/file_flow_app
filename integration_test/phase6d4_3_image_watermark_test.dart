@@ -48,6 +48,8 @@ void main() {
         opacity: .47,
         relativeSize: .22,
         position: PdfImageWatermarkPosition.bottomRight);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.textContaining('1 pending object'), findsOneWidget);
     clock.stop();
     expect(editor.snapshot.imageWatermarks, hasLength(1));
     final operation = editor.snapshot.imageWatermarks.single;
@@ -63,6 +65,8 @@ void main() {
         editor.snapshot.imageWatermarks.single.assetPath, operation.assetPath);
     await editor.stageImageWatermark(corpus['transparent.png'].path,
         pageNumbers: const [5], opacity: 1);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    expect(find.textContaining('2 pending objects'), findsOneWidget);
 
     final independent = Stopwatch()..start();
     await editor.save();
